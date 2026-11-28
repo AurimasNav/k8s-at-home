@@ -723,10 +723,16 @@ views:
     header:
       show: true
       title: Temperatures and cost per hour, 7 days
+    # The card refetches every series on each state change of its entities (~30 an
+    # hour here); wait 10 min and refresh once. update_interval is avoided because
+    # of RomRider/apexcharts-card#1120 (can stay on "Loading..." forever).
+    update_delay: 10min
+    show:
+      loading: false
     graph_span: 7d
     apex_config:
       chart:
-        height: 340
+        height: 400
       legend:
         showForSingleSeries: true
     yaxis:
@@ -785,6 +791,9 @@ views:
       opacity: 0.45
       # no outline: at full opacity it hides the lines behind the bars
       stroke_width: 0
+      # one bar per hour as generated, not the 30-min regrouping the temperatures get
+      group_by:
+        func: raw
       color: '#fdd835'
       data_generator: |
         const price = 'sensor.electricity_import_price';
@@ -817,6 +826,9 @@ views:
       opacity: 0.45
       # no outline: at full opacity it hides the lines behind the bars
       stroke_width: 0
+      # one bar per hour as generated, not the 30-min regrouping the temperatures get
+      group_by:
+        func: raw
       color: '#fb8c00'
       data_generator: |
         const price = 'sensor.electricity_plan_price';
@@ -845,12 +857,18 @@ views:
     header:
       show: true
       title: Daily averages and cost, 60 days
+    # The card refetches every series on each state change of its entities (~30 an
+    # hour here); wait 10 min and refresh once. update_interval is avoided because
+    # of RomRider/apexcharts-card#1120 (can stay on "Loading..." forever).
+    update_delay: 10min
+    show:
+      loading: false
     graph_span: 60d
     span:
       end: day
     apex_config:
       chart:
-        height: 340
+        height: 400
     yaxis:
     - id: temp
       decimals: 0
@@ -925,7 +943,7 @@ views:
         for (const x of r['sensor.heat_pump_energy_estimate'] || []) {
           const eur = eurPerKwh.get(x.start);
           if (x.change == null || eur == null) continue;
-          const noon = moment(x.start).startOf('day').add(12, 'hours').valueOf();
+          const noon = moment(x.start).tz(hass.config.time_zone).startOf('day').add(12, 'hours').valueOf();
           days.set(noon, (days.get(noon) || 0) + x.change * eur);
         }
         const data = [...days.entries()].sort((a, b) => a[0] - b[0]);
@@ -962,7 +980,7 @@ views:
         for (const x of r['sensor.heat_pump_energy_estimate'] || []) {
           const eur = eurPerKwh.get(x.start);
           if (x.change == null || eur == null) continue;
-          const noon = moment(x.start).startOf('day').add(12, 'hours').valueOf();
+          const noon = moment(x.start).tz(hass.config.time_zone).startOf('day').add(12, 'hours').valueOf();
           days.set(noon, (days.get(noon) || 0) + x.change * eur);
         }
         const data = [...days.entries()].sort((a, b) => a[0] - b[0]);
@@ -1028,8 +1046,9 @@ views:
 
       **Flexit lines:** *house air* is the Flexit's extract air, the mix of
       every room's air, so it is the best single indoor temperature here.
-      *Supply air* is what the ventilation blows in after heat recovery; the
-      gap between the two is the heat the floor has to make up for.
+      *Supply air* is what the ventilation blows in after heat recovery (and
+      the Flexit's own heater, when it runs). The further it sits below house
+      air, the more the floor heating has to make up.
 
       Change one thing at a time and give it two or three days: the floor slab
       takes about a day to settle.
