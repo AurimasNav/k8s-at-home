@@ -716,39 +716,258 @@ views:
         calendar:
           period: month
 
-  - type: history-graph
-    title: Outdoor, curve target and rooms, 7 days
-    hours_to_show: 168
-    entities:
+  # Temperatures on the left axis, heat pump cost on the right. HA's
+  # own history and statistics graphs draw one axis per unit, so these two use
+  # apexcharts-card, which our HA image ships (image_cards integration).
+  - type: custom:apexcharts-card
+    header:
+      show: true
+      title: Temperatures and cost per hour, 7 days
+    graph_span: 7d
+    apex_config:
+      chart:
+        height: 340
+      legend:
+        showForSingleSeries: true
+    yaxis:
+    - id: temp
+      decimals: 0
+      apex_config:
+        title:
+          text: °C
+    - id: cost
+      opposite: true
+      min: 0
+      decimals: 2
+      apex_config:
+        title:
+          text: EUR/h
+    all_series_config:
+      yaxis_id: temp
+      stroke_width: 2
+      # names only in the legend, so it fits a phone
+      show:
+        legend_value: false
+      group_by:
+        func: avg
+        duration: 30min
+    series:
     - entity: sensor.bt1_outdoor_temperature_40004
       name: Outdoor
+      color: '#1e88e5'
     - entity: sensor.calc_supply_s1_43009
       name: Supply target
+      color: '#e53935'
     - entity: sensor.ac_living_room_temperature
       name: Living room
+      color: '#43a047'
     - entity: sensor.ac_bedroom_temperature
       name: Bedroom
+      color: '#8e24aa'
     - entity: sensor.ac_gaming_temperature
       name: Gaming room
+      color: '#00897b'
+    - entity: sensor.flexit_nordic_extract_air_temperature
+      name: House air (Flexit extract)
+      color: '#6d4c41'
+    - entity: sensor.flexit_nordic_supply_air_temperature
+      name: Flexit supply air
+      color: '#a1887f'
+      stroke_width: 1
+    # Cost per hour = that hour's kWh x its mean price, from long-term statistics
+    # (same sum as the daily columns below, one bar per hour).
+    - entity: sensor.heat_pump_energy_estimate
+      name: Cost paid
+      yaxis_id: cost
+      unit: EUR/h
+      float_precision: 2
+      type: column
+      opacity: 0.45
+      # no outline: at full opacity it hides the lines behind the bars
+      stroke_width: 0
+      color: '#fdd835'
+      data_generator: |
+        const price = 'sensor.electricity_import_price';
+        // The card re-runs this on every state change of its entities; reuse the
+        // result for 10 minutes instead of refetching the hourly statistics each time.
+        const key = 'hour ' + price;
+        const memo = (window.__heatPumpCost ??= {});
+        if (memo[key] && Date.now() - memo[key].at < 10 * 60 * 1000) return memo[key].data;
+        const r = await hass.callWS({
+          type: 'recorder/statistics_during_period',
+          start_time: start.toISOString(),
+          end_time: end.toISOString(),
+          statistic_ids: ['sensor.heat_pump_energy_estimate', price],
+          period: 'hour',
+          types: ['change', 'mean'],
+          units: { energy: 'kWh' },
+        });
+        const eurPerKwh = new Map((r[price] || []).map((x) => [x.start, x.mean]));
+        const data = (r['sensor.heat_pump_energy_estimate'] || [])
+          .filter((x) => x.change != null && eurPerKwh.get(x.start) != null)
+          .map((x) => [x.start + 30 * 60 * 1000, x.change * eurPerKwh.get(x.start)]);
+        memo[key] = { at: Date.now(), data };
+        return data;
+    - entity: sensor.heat_pump_energy_estimate
+      name: Cost at plan price
+      yaxis_id: cost
+      unit: EUR/h
+      float_precision: 2
+      type: column
+      opacity: 0.45
+      # no outline: at full opacity it hides the lines behind the bars
+      stroke_width: 0
+      color: '#fb8c00'
+      data_generator: |
+        const price = 'sensor.electricity_plan_price';
+        // The card re-runs this on every state change of its entities; reuse the
+        // result for 10 minutes instead of refetching the hourly statistics each time.
+        const key = 'hour ' + price;
+        const memo = (window.__heatPumpCost ??= {});
+        if (memo[key] && Date.now() - memo[key].at < 10 * 60 * 1000) return memo[key].data;
+        const r = await hass.callWS({
+          type: 'recorder/statistics_during_period',
+          start_time: start.toISOString(),
+          end_time: end.toISOString(),
+          statistic_ids: ['sensor.heat_pump_energy_estimate', price],
+          period: 'hour',
+          types: ['change', 'mean'],
+          units: { energy: 'kWh' },
+        });
+        const eurPerKwh = new Map((r[price] || []).map((x) => [x.start, x.mean]));
+        const data = (r['sensor.heat_pump_energy_estimate'] || [])
+          .filter((x) => x.change != null && eurPerKwh.get(x.start) != null)
+          .map((x) => [x.start + 30 * 60 * 1000, x.change * eurPerKwh.get(x.start)]);
+        memo[key] = { at: Date.now(), data };
+        return data;
 
-  - type: statistics-graph
-    title: Daily averages, 60 days
-    period: day
-    days_to_show: 60
-    chart_type: line
-    stat_types:
-    - mean
-    entities:
+  - type: custom:apexcharts-card
+    header:
+      show: true
+      title: Daily averages and cost, 60 days
+    graph_span: 60d
+    span:
+      end: day
+    apex_config:
+      chart:
+        height: 340
+    yaxis:
+    - id: temp
+      decimals: 0
+      apex_config:
+        title:
+          text: °C
+    - id: cost
+      opposite: true
+      min: 0
+      decimals: 2
+      apex_config:
+        title:
+          text: EUR/day
+    all_series_config:
+      yaxis_id: temp
+      stroke_width: 2
+      show:
+        legend_value: false
+      statistics:
+        type: mean
+        period: day
+    series:
     - entity: sensor.bt1_outdoor_temperature_40004
       name: Outdoor
+      color: '#1e88e5'
     - entity: sensor.calc_supply_s1_43009
       name: Supply target
+      color: '#e53935'
     - entity: sensor.ac_living_room_temperature
       name: Living room
+      color: '#43a047'
     - entity: sensor.ac_bedroom_temperature
       name: Bedroom
+      color: '#8e24aa'
     - entity: sensor.ac_gaming_temperature
       name: Gaming room
+      color: '#00897b'
+    - entity: sensor.flexit_nordic_extract_air_temperature
+      name: House air (Flexit extract)
+      color: '#6d4c41'
+    # Cost per day = hourly kWh x that hour's mean price, summed per day. Worked out
+    # from long-term statistics, so it goes back to when the price statistics start
+    # (7 Nov 2026), not just to when the cost sensors were added.
+    - entity: sensor.heat_pump_energy_estimate
+      name: Cost paid
+      yaxis_id: cost
+      unit: EUR
+      float_precision: 2
+      type: column
+      opacity: 0.45
+      # no outline: at full opacity it hides the lines behind the bars
+      stroke_width: 0
+      color: '#fdd835'
+      data_generator: |
+        const price = 'sensor.electricity_import_price';
+        // The card re-runs this on every state change of its entities; reuse the
+        // result for 10 minutes instead of refetching the hourly statistics each time.
+        const key = 'day ' + price;
+        const memo = (window.__heatPumpCost ??= {});
+        if (memo[key] && Date.now() - memo[key].at < 10 * 60 * 1000) return memo[key].data;
+        const r = await hass.callWS({
+          type: 'recorder/statistics_during_period',
+          start_time: start.toISOString(),
+          end_time: end.toISOString(),
+          statistic_ids: ['sensor.heat_pump_energy_estimate', price],
+          period: 'hour',
+          types: ['change', 'mean'],
+          units: { energy: 'kWh' },
+        });
+        const eurPerKwh = new Map((r[price] || []).map((x) => [x.start, x.mean]));
+        const days = new Map();
+        for (const x of r['sensor.heat_pump_energy_estimate'] || []) {
+          const eur = eurPerKwh.get(x.start);
+          if (x.change == null || eur == null) continue;
+          const noon = moment(x.start).startOf('day').add(12, 'hours').valueOf();
+          days.set(noon, (days.get(noon) || 0) + x.change * eur);
+        }
+        const data = [...days.entries()].sort((a, b) => a[0] - b[0]);
+        memo[key] = { at: Date.now(), data };
+        return data;
+    - entity: sensor.heat_pump_energy_estimate
+      name: Cost at plan price
+      yaxis_id: cost
+      unit: EUR
+      float_precision: 2
+      type: column
+      opacity: 0.45
+      # no outline: at full opacity it hides the lines behind the bars
+      stroke_width: 0
+      color: '#fb8c00'
+      data_generator: |
+        const price = 'sensor.electricity_plan_price';
+        // The card re-runs this on every state change of its entities; reuse the
+        // result for 10 minutes instead of refetching the hourly statistics each time.
+        const key = 'day ' + price;
+        const memo = (window.__heatPumpCost ??= {});
+        if (memo[key] && Date.now() - memo[key].at < 10 * 60 * 1000) return memo[key].data;
+        const r = await hass.callWS({
+          type: 'recorder/statistics_during_period',
+          start_time: start.toISOString(),
+          end_time: end.toISOString(),
+          statistic_ids: ['sensor.heat_pump_energy_estimate', price],
+          period: 'hour',
+          types: ['change', 'mean'],
+          units: { energy: 'kWh' },
+        });
+        const eurPerKwh = new Map((r[price] || []).map((x) => [x.start, x.mean]));
+        const days = new Map();
+        for (const x of r['sensor.heat_pump_energy_estimate'] || []) {
+          const eur = eurPerKwh.get(x.start);
+          if (x.change == null || eur == null) continue;
+          const noon = moment(x.start).startOf('day').add(12, 'hours').valueOf();
+          days.set(noon, (days.get(noon) || 0) + x.change * eur);
+        }
+        const data = [...days.entries()].sort((a, b) => a[0] - b[0]);
+        memo[key] = { at: Date.now(), data };
+        return data;
 
   - type: statistics-graph
     title: Electricity per day (estimated), 60 days
@@ -760,19 +979,6 @@ views:
     entities:
     - entity: sensor.heat_pump_energy_estimate
       name: Heat pump
-
-  - type: statistics-graph
-    title: Cost per day, 60 days
-    period: day
-    days_to_show: 60
-    chart_type: bar
-    stat_types:
-    - change
-    entities:
-    - entity: sensor.heat_pump_cost_estimate
-      name: Paid
-    - entity: sensor.heat_pump_cost_at_plan_price
-      name: Plan price
 
   - type: markdown
     title: What each setting does
@@ -815,8 +1021,15 @@ views:
       used now is one bought at the plan price once the bank runs out. Both
       count every heat-pump kWh as a grid kWh; under net metering a solar kWh
       is worth about the same, because it would otherwise go to the bank. The
-      cost history starts when these sensors were added (late November 2026);
-      the kWh go back to August.
+      cost columns on the 60-day graph are worked out from hourly kWh and
+      price statistics, so they start on 7 November 2026 (the first price
+      statistics); the cost cards above read the cost sensors, added in late
+      November 2026. The kWh go back to August.
+
+      **Flexit lines:** *house air* is the Flexit's extract air, the mix of
+      every room's air, so it is the best single indoor temperature here.
+      *Supply air* is what the ventilation blows in after heat recovery; the
+      gap between the two is the heat the floor has to make up for.
 
       Change one thing at a time and give it two or three days: the floor slab
       takes about a day to settle.
