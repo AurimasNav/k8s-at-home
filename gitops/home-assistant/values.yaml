@@ -43,6 +43,10 @@ configuration:
         - 127.0.0.0/8
     frontend:
       themes: !include_dir_merge_named themes
+    # Serves the Lovelace cards baked into our image (apexcharts-card) and loads
+    # them in every frontend, so YAML dashboards can use `type: custom:<card>`
+    # without a UI resource entry (AurimasNav/home-assistant-image, image_cards).
+    image_cards:
     lovelace:
       # storage mode keeps UI-authored dashboards editable alongside the YAML one
       mode: storage
