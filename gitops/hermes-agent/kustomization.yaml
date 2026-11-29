@@ -56,7 +56,7 @@ images:
 - name: nousresearch/hermes-agent
   newTag: v0.23.5
 - name: alpine/k8s
-  newTag: 1.37.2
+  newTag: 1.37.3
 - name: ghcr.io/home-assistant/home-assistant
   newTag: 2026.11.3
 - name: quay.io/oauth2-proxy/oauth2-proxy
