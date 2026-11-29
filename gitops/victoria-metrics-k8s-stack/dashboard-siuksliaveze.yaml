@@ -620,7 +620,7 @@ data:
           "type": "bargauge",
           "id": 9,
           "title": "Schedules end in",
-          "description": "Days until the last pickup date in the published schedules. When a waste company posts the next period late, the reminders stop after this date. ScheduleDataRunsOut fires at 7 days for the sources with yearly files (Alytaus RATC: March to February), leaving out waste types that routinely end before next year's file appears (see the rule's comment). The Vilniaus r. files cover a quarter and get this close every quarter. Kauno r. and Kaišiadorių r. aren't listed: their dates are calculated ahead.",
+          "description": "Days until the last pickup date in the published schedules. When a waste company posts the next period late, the reminders stop after this date. ScheduleDataRunsOut fires at 7 days for the sources with yearly files (Alytaus RATC: March to February), leaving out waste types that routinely end before next year's file appears (see the rule's comment). The Vilniaus r. files cover a quarter and get this close every quarter. Kauno r.'s mixed waste isn't listed: its dates are calculated ahead.",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"

@@ -140,9 +140,11 @@ spec:
     # in a row.
     # kaisiadorys: SĮ Kaišiadorių paslaugos publishes one year at a time. Mixed waste runs all year
     # (the 2026 data has dates in every month), so a missing next-year mixed waste schedule a week
-    # before the last date (31 December 2026) needs a look. Packaging and glass (2026: April to
-    # December) and green waste (December only) are left out: their gap over winter is normal and
-    # nobody could act on it.
+    # before the last date (31 December 2026) needs a look. Food waste is collected all year too, and
+    # its dates come from the operator's PDF a few months at a time (to 18 February 2027 in
+    # November 2026), so it is watched the same way. Packaging and glass (2026: April to December)
+    # and green waste (December only) are left out: their gap over winter is normal and nobody
+    # could act on it.
     - alert: ScheduleDataRunsOut
       expr: |-
         last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"mazeikiai|telsiai|plunge"}[30m]) - time() < 7 * 86400
@@ -197,7 +199,7 @@ spec:
           or
         last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind=~"packaging|glass"}[30m]) - time() < 7 * 86400
           or
-        last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="household"}[30m]) - time() < 7 * 86400
+        last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind=~"household|food"}[30m]) - time() < 7 * 86400
       for: 1h
       labels:
         severity: warning
