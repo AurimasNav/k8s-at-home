@@ -237,9 +237,13 @@ else:
         if not seq:
             no_data.append(label)
         changes += setting_changes(label, seq)
-    for t, text in sorted(changes)[-8:]:
+    shown = sorted(changes)[-8:]
+    if len(changes) > len(shown):
+        print(f"- ankstesnių keitimų nerodoma: {len(changes) - len(shown)}")
+    for t, text in shown:
         print(f"- {(t.astimezone(LOCAL) if LOCAL else t):%m-%d %H:%M} {text}")
-    if not changes:
-        print("- nesikeitė (" + ", ".join(lbl for lbl, _ in SETTINGS) + ")")
+    have = [lbl for lbl, _ in SETTINGS if lbl not in no_data]
+    if not changes and have:
+        print("- nesikeitė (" + ", ".join(have) + ")")
     if no_data:
         print("- be istorijos: " + ", ".join(no_data))
