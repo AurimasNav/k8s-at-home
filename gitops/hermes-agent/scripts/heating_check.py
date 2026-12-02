@@ -10,6 +10,8 @@ import sys
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, UTC
+from itertools import pairwise
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 URL = os.environ.get("HA_URL", "").rstrip("/")
 TOK = os.environ.get("HA_TOKEN", "")
@@ -30,6 +32,9 @@ E = {
     "hw_mode": "select.hot_water_comfort_mode_47041",
     "dm": "number.degree_minutes_16_bit_43005",
     "offset": "number.heat_offset_s1_47011",
+    "curve": "number.heat_curve_s1_47007",
+    "min_supply": "number.min_supply_system_1_47015",
+    "max_supply": "number.max_supply_system_1_47019",
     "prio": "sensor.prio_43086",
     "compressor": "sensor.compressor_state_ep14_43427",
     "starts_daily": "sensor.nibe_compressor_starts_daily",
@@ -39,10 +44,17 @@ E = {
     "alarm": "sensor.alarm_45001",
     "energy": "sensor.heat_pump_energy_estimate",
 }
+# Heating settings whose changes are listed (label, key in E)
+SETTINGS = [("Poslinkis S1", "offset"), ("Kreivė S1", "curve"),
+            ("Min. tiekimas S1", "min_supply"), ("Maks. tiekimas S1", "max_supply")]
 ROOMS = {"Svetainė": "living_room", "Miegamasis": "bedroom", "Žaidimų k.": "gaming"}
 EXTRACT_AIR = "sensor.flexit_nordic_extract_air_temperature"
 BAD = ("unavailable", "unknown", "", None)
 now = datetime.now(UTC)
+try:
+    LOCAL = ZoneInfo("Europe/Vilnius")
+except ZoneInfoNotFoundError:  # no tz database: print UTC and say so
+    LOCAL = None
 
 
 def api(path):
@@ -72,6 +84,7 @@ def cur(entity):
 # One history request (3 days) for every entity; shorter windows are sliced from it.
 history_entities = [E[k] for k in ("outdoor", "supply", "supply_calc", "return", "brine_out",
                                    "hw_top", "dm", "prio", "compressor", "starts_daily", "energy")]
+history_entities += [E[k] for _, k in SETTINGS]
 history_entities += [f"sensor.ac_{r}_temperature" for r in ROOMS.values()] + [EXTRACT_AIR]
 H = {}
 try:
@@ -143,6 +156,7 @@ rows = [
     ("KV komforto režimas", cur(E["hw_mode"])),
     ("Laipsnių minutės DM", cur(E["dm"])),
     ("Poslinkis S1", cur(E["offset"])),
+    ("Kreivė S1 / min. / maks. tiekimas", f"{cur(E['curve'])} / {cur(E['min_supply'])} / {cur(E['max_supply'])}"),
     ("Prioritetas", cur(E["prio"])),
     ("Kompresorius", cur(E["compressor"])),
     ("Kompresoriaus startai šiandien / iš viso", f"{cur(E['starts_daily'])} / {cur(E['starts_total'])}"),
@@ -184,13 +198,52 @@ if cur(EXTRACT_AIR) not in ("nėra entiteto", "nepasiekiama"):
     print(f"- Ištraukiamas oras (Flexit): {cur(EXTRACT_AIR)}; 1d {stat(EXTRACT_AIR, 1, ' °C')}")
 print(f"(jutiklių su duomenimis: {ok} iš {len(ROOMS) + 1})")
 
-print("\n## Poslinkio S1 keitimai (72 val.)")
-try:
-    since = (now - timedelta(hours=72)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
-    ev = api(f"/api/logbook/{since}?" + urllib.parse.urlencode({"entity": E["offset"]}))
-    for e in ev[-6:]:
-        print(f"- {e.get('when', '')[:16]} {e.get('message', e.get('state', ''))}")
-    if not ev:
-        print("- nesikeitė")
-except Exception as e:
-    print(f"- logbook nepasiekiamas: {e}")
+def fmt(v):
+    return f"{v:g}"
+
+
+def setting_changes(label, seq, gap=timedelta(minutes=15)):
+    """[(time, text)] for one setting. Changes less than `gap` apart are one edit:
+    HA writes the value and the pump's next poll can briefly read back the old one."""
+    steps = [(t, a, b) for (_, a), (t, b) in pairwise(seq) if b != a]
+    groups = []
+    for step in steps:
+        if groups and step[0] - groups[-1][-1][0] < gap:
+            groups[-1].append(step)
+        else:
+            groups.append([step])
+    out = []
+    for g in groups:
+        (t0, first, _), (t1, _, last) = g[0], g[-1]
+        text = f"{label}: {fmt(first)} → {fmt(last)}"
+        if len(g) > 1:
+            mins = max(1, round((t1 - t0).total_seconds() / 60))
+            note = "pakeista ir grąžinta, " if first == last else ""
+            text += f" ({note}{len(g)} įrašai per {mins} min.)"
+        out.append((t0, text))
+    return out
+
+
+# From the 3-day history above. A restart or a lost link records "unavailable"
+# and then the same value again; only a different valid value is a change.
+tz_note = "" if LOCAL else ", UTC"
+print(f"\n## Šildymo nustatymų keitimai (72 val.{tz_note})")
+if not H:
+    print("- n/d (HA istorija nepasiekiama)")
+else:
+    changes, no_data = [], []
+    for label, key in SETTINGS:
+        seq = [(t, num(v)) for t, v in H.get(E[key], []) if num(v) is not None]
+        if not seq:
+            no_data.append(label)
+        changes += setting_changes(label, seq)
+    shown = sorted(changes)[-8:]
+    if len(changes) > len(shown):
+        print(f"- ankstesnių keitimų nerodoma: {len(changes) - len(shown)}")
+    for t, text in shown:
+        print(f"- {(t.astimezone(LOCAL) if LOCAL else t):%m-%d %H:%M} {text}")
+    have = [lbl for lbl, _ in SETTINGS if lbl not in no_data]
+    if not changes and have:
+        print("- nesikeitė (" + ", ".join(have) + ")")
+    if no_data:
+        print("- be istorijos: " + ", ".join(no_data))
