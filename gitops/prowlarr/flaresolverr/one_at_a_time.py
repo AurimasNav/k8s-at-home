@@ -9,8 +9,11 @@ disables both trackers for another 24 h, and the node stalls for minutes.
 This wraps flaresolverr_service._resolve_challenge (browser start, solve, browser quit) in a
 semaphore and then runs /app/flaresolverr.py unchanged. A queued request waits out of its own
 maxTimeout (Prowlarr's FlareSolverr "Request Timeout"; Prowlarr gives up 5 s after it), and its
-solve gets what is left, capped at SOLVE_TIMEOUT_SECONDS, so it never outlives the caller.
-Waitress gets 16 threads instead of 4, so /health still finds a free thread while requests queue.
+solve gets what is left, capped at SOLVE_TIMEOUT_SECONDS, so it normally finishes before Prowlarr
+gives up. Browser start and quit run outside FlareSolverr's own solve timeout; RESERVE_MS covers
+them, but a Chrome that takes longer than that to quit can still run past the caller.
+Waitress gets 16 threads instead of 4, and at most WAITRESS_THREADS - MAX_SOLVES - 3 requests may
+queue (more are refused at once), so /health and new requests always find a free thread.
 
 Remove this file, and the command and mount in flaresolverr.yaml, once a FlareSolverr release
 has its own concurrency limit (tracked in AurimasNav/k8s-at-home#1187).
@@ -38,6 +41,9 @@ RESERVE_MS = 15_000
 MIN_SOLVE_MS = 20_000
 
 _slots = threading.BoundedSemaphore(MAX_SOLVES)
+# a queued request holds a waitress thread; refuse beyond this so /health and new requests always get one
+MAX_QUEUED = max(WAITRESS_THREADS - MAX_SOLVES - 3, 1)
+_queued = threading.BoundedSemaphore(MAX_QUEUED)
 _resolve_challenge = flaresolverr_service._resolve_challenge
 
 
@@ -48,8 +54,16 @@ def _resolve_one_at_a_time(req, method):
     if not _slots.acquire(blocking=False):
         max_wait_ms = budget_ms - RESERVE_MS - MIN_SOLVE_MS
         logging.info("Another challenge is being solved, queued (waits up to %.0f s)", max(max_wait_ms, 0) / 1000)
-        if max_wait_ms <= 0 or not _slots.acquire(timeout=max_wait_ms / 1000):
-            raise Exception(f"Another challenge was still being solved after {max(max_wait_ms, 0) / 1000:.0f} s in the queue.")
+        if max_wait_ms <= 0:
+            raise Exception("Another challenge is being solved, and maxTimeout leaves no time to wait for it.")
+        if not _queued.acquire(blocking=False):
+            raise Exception(f"Another challenge is being solved, and {MAX_QUEUED} requests are already waiting.")
+        try:
+            got_slot = _slots.acquire(timeout=max_wait_ms / 1000)
+        finally:
+            _queued.release()
+        if not got_slot:
+            raise Exception(f"Another challenge was still being solved after {max_wait_ms / 1000:.0f} s in the queue.")
         waited_ms = int((time.monotonic() - start) * 1000)
         logging.info("Waited %.1f s in the queue", waited_ms / 1000)
     try:
@@ -60,6 +74,10 @@ def _resolve_one_at_a_time(req, method):
         _slots.release()
 
 
+# fail at start rather than silently run unlimited if a FlareSolverr bump stops calling it by this name
+for _cmd in (flaresolverr_service._cmd_request_get, flaresolverr_service._cmd_request_post):
+    if "_resolve_challenge" not in _cmd.__code__.co_names:
+        raise SystemExit(f"one_at_a_time.py: {_cmd.__name__} no longer calls _resolve_challenge, the limit would not apply")
 flaresolverr_service._resolve_challenge = _resolve_one_at_a_time
 
 _serve = waitress.serve

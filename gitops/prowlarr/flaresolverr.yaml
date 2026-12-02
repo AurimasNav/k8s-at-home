@@ -56,7 +56,7 @@ spec:
           value: Europe/Vilnius
         - name: LANG
           value: en_US
-        # read by one_at_a_time.py: solves at once, and the longest one solve may take
+        # read by one_at_a_time.py: how many solves run at once, and the longest one solve may take
         - name: MAX_CONCURRENT_SOLVES
           value: "1"
         - name: SOLVE_TIMEOUT_SECONDS
