@@ -357,6 +357,7 @@ data:
           },
           "fieldConfig": {
             "defaults": {
+              "noValue": "0",
               "color": {
                 "mode": "thresholds"
               },
