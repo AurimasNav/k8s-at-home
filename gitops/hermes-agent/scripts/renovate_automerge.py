@@ -23,6 +23,8 @@ Each merge triggers a Renovate run, which can close or update PRs that are
 still waiting in this run (a failed registry lookup makes Renovate close an
 update as "autoclosed"; it reopens it once a lookup works). Such a PR is
 skipped, not reported as an error, and the run goes on with the next one.
+A PR closed by hand during the run is skipped too, with a reason that says
+Renovate won't reopen it; one merged by someone else is reported as such.
 
 Usage:
   renovate_automerge.py                       merge eligible PRs (cron)
@@ -100,13 +102,20 @@ CLOSED_BY_RENOVATE = ("Renovate closed it during this run (usually a failed regi
                       "it reopens it on a later run, nothing to do")
 
 
+def closed_reason(pr):
+    """Renovate's autoclose renames the PR to '<title> - autoclosed' when it closes it."""
+    if (pr.get("title") or "").endswith(" - autoclosed"):
+        return CLOSED_BY_RENOVATE
+    return "closed during this run, not by Renovate's autoclose; Renovate does not reopen it"
+
+
 def moved_under_us(num, head_sha):
     """Why the PR can no longer be merged as read (closed or new head), or None."""
     cur = gh("GET", f"/repos/{REPO}/pulls/{num}")
     if cur.get("merged"):
         return "merged by someone else during this run"
     if cur.get("state") == "closed":
-        return CLOSED_BY_RENOVATE
+        return closed_reason(cur)
     if cur["head"]["sha"] != head_sha:
         return "Renovate pushed a new commit during this run; the next run checks it"
     return None
@@ -381,7 +390,7 @@ def main():
         try:
             pr = pr_details(num)
             if pr.get("state") == "closed" and not pr.get("merged"):
-                print(f"- RESULT: SKIPPED — {CLOSED_BY_RENOVATE}")
+                print(f"- RESULT: SKIPPED — {closed_reason(pr)}")
                 continue
             files = gh_pages(f"/repos/{REPO}/pulls/{num}/files")
             hit = apps_for(files, apps)
@@ -407,7 +416,8 @@ def main():
 
             if pr.get("merged"):
                 sha = pr["merge_commit_sha"]
-                print(f"- already merged as {sha[:7]}; checking its rollout (dry run)")
+                who = "dry run" if args.dry_run else "merged by someone else during this run"
+                print(f"- already merged as {sha[:7]}; checking its rollout ({who})")
             elif args.dry_run:
                 print(f"- RESULT: WOULD MERGE — {reason}")
                 continue
