@@ -54,7 +54,7 @@ configMapGenerator:
 
 images:
 - name: nousresearch/hermes-agent
-  newTag: v0.23.5
+  newTag: v0.23.6
 - name: alpine/k8s
   newTag: 1.37.3
 - name: ghcr.io/home-assistant/home-assistant
