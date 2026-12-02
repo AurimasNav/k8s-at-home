@@ -10,6 +10,11 @@
   "gitIgnoredAuthors": ["fake@mail.com"],
   "packageRules": [
     {
+      "description": "gitops/postgresql-upgrade-test rehearses a Postgres major upgrade with pinned old and new images; they are bumped by hand together with gitops/postgresql when the next major is rehearsed",
+      "matchFileNames": ["gitops/postgresql-upgrade-test/**"],
+      "enabled": false
+    },
+    {
       "description": "Plex tags are <major>.<minor>.<patch>.<build>-<git hash>; compare the numbers, ignore the hash and per-arch tags",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["plexinc/pms-docker"],
@@ -42,6 +47,12 @@
       "allowedVersions": "/^v\\d+\\.\\d+\\.\\d+$/"
     },
     {
+      "description": "Hermes Agent moved from date tags (v2026.9.24) to SemVer (v0.21.6 onwards) in October 2026. Renovate ranks v2026 above v0, so it took the old date tag for the newest and opened no PR for 15 releases. From a v0.x pin it would offer v2026.9.24 back as a major update; today only the default maxMajorIncrement (500) hides that. Never offer the old date tags",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["nousresearch/hermes-agent"],
+      "allowedVersions": "!/^v?20\\d\\d\\./"
+    },
+    {
       "description": "Immich server and machine-learning must run the same release: one PR for both",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["ghcr.io/immich-app/immich-server", "ghcr.io/immich-app/immich-machine-learning"],
@@ -52,6 +63,12 @@
       "matchDatasources": ["docker"],
       "matchPackageNames": ["ghcr.io/immich-app/postgres"],
       "enabled": false
+    },
+    {
+      "description": "Bambu Studio tags are v<MM>.<mm>.<pp>.<build> with leading zeros (v02.09.01.70): four numbers, compared as such. Betas are GitHub pre-releases and are skipped. A bump makes the Hermes bambu-studio init container download and self-test the new slicer",
+      "matchDatasources": ["github-releases"],
+      "matchPackageNames": ["bambulab/BambuStudio"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)$"
     },
     {
       "description": "iac/ uses OpenTofu: resolve providers and modules from the OpenTofu registry",

@@ -12,7 +12,9 @@ resources:
 - ./dashboard-disks.yaml
 - ./dashboard-backups.yaml
 - ./dashboard-pods.yaml
+- ./dashboard-siuksliaveze.yaml
 - ./node-pressure.yaml
+- ./siuksliaveze.yaml
 - ./httproute.yaml
 namespace: victoriametrics
 
@@ -28,7 +30,7 @@ helmGlobals:
   chartHome: charts
 helmCharts:
 - name: victoria-metrics-k8s-stack
-  version: 0.98.1
+  version: 0.99.1
   repo: https://victoriametrics.github.io/helm-charts
   releaseName: victoria-metrics-k8s-stack
   includeCRDs: true

@@ -221,3 +221,123 @@
         {{ states('sensor.flexit_nordic_extract_air_temperature') }} C, filter
         time {{ states('sensor.flexit_nordic_air_filter_operating_time') }}h.
   mode: single
+
+# Less ventilation in cold weather. The rotor already recovers ~70-75 % of the
+# heat, so the loss that is left scales with airflow; 10 % less air saves about
+# 0.5 kWh a day at 0 C, 20 % about 1.1 kWh at -10 C (heat pump + fans, estimated),
+# and it raises the dry winter indoor humidity. Approved by Aurimas on 2026-11-28.
+#
+# Home fans follow the 1 h outdoor average along a line from 50 % at +5 C to 40 %
+# at -10 C, in 5-point steps: 50 % above ~+1 C, 45 % from ~+1 to ~-6 C, 40 %
+# below ~-6 C. Never below 40 % without CO2 sensors in the bedrooms. A step only
+# happens once the line holds 1 C past the boundary, and at most once every 2 h,
+# so small swings don't rewrite the unit.
+#
+# Supply and extract always move together, extract 1 point above supply as
+# commissioned (50/51): cutting supply alone would put the house under pressure,
+# pull cold air in through gaps and could draw fireplace smoke into the room.
+# Away keeps matching Home (both were 50 %). HA's flexit_bacnet only accepts
+# Away <= Home, so a step down sets Away first and a step up sets Home first.
+# Cooker hood, fireplace and high have their own setpoints and are left alone.
+# A manual change of the Home or Away fan settings is put back at the next
+# 15-minute tick (after the 2 h cooldown if it moved Home supply).
+- id: flexit_fans_follow_outdoor_temperature
+  alias: Flexit - fans follow outdoor temperature
+  triggers:
+  - trigger: time_pattern
+    minutes: /15
+  variables:
+    outdoor: "{{ states('sensor.outdoor_temperature_1h_average') | float(none) }}"
+    current: "{{ states('number.flexit_nordic_home_supply_fan_setpoint') | int(0) }}"
+    target: >-
+      {%- macro level(t) -%}
+      {{ [[(((40 + (t + 10) * 2 / 3) / 5) | round(0) * 5) | int, 40] | max, 50] | min }}
+      {%- endmacro -%}
+      {%- if outdoor is none or current == 0 -%}
+        {{ current }}
+      {%- else -%}
+        {%- set new = level(outdoor) | int -%}
+        {%- if new < current and (level(outdoor + 1) | int) <= new -%}
+          {{ new }}
+        {%- elif new > current and (level(outdoor - 1) | int) >= new -%}
+          {{ new }}
+        {%- else -%}
+          {{ current }}
+        {%- endif -%}
+      {%- endif -%}
+  conditions:
+  # A step, or a repair: a run that stopped half-way (a write refused, the link
+  # lost) must not leave supply/extract or Away out of step until the next step.
+  - condition: template
+    value_template: >-
+      {{ current != 0
+         and (target | int != current | int
+              or states('number.flexit_nordic_home_extract_fan_setpoint') | int(0) != target | int + 1
+              or states('number.flexit_nordic_away_supply_fan_setpoint') | int(0) != target | int
+              or states('number.flexit_nordic_away_extract_fan_setpoint') | int(0) != target | int) }}
+  - condition: template
+    value_template: >-
+      {{ not is_state('climate.flexit_nordic', 'unavailable')
+         and has_value('number.flexit_nordic_home_extract_fan_setpoint')
+         and has_value('number.flexit_nordic_away_supply_fan_setpoint')
+         and has_value('number.flexit_nordic_away_extract_fan_setpoint') }}
+  # at most one step every 2 h (last_triggered is only set when actions run);
+  # a repair (Home supply already at target) doesn't wait
+  - condition: template
+    value_template: >-
+      {{ target | int == current | int
+         or this.attributes.last_triggered is none
+         or now() - this.attributes.last_triggered > timedelta(hours=2) }}
+  actions:
+  - if:
+    - condition: template
+      value_template: "{{ target | int < current | int }}"
+    then:
+    - action: number.set_value
+      target:
+        entity_id: number.flexit_nordic_away_supply_fan_setpoint
+      data:
+        value: "{{ target | int }}"
+    - action: number.set_value
+      target:
+        entity_id: number.flexit_nordic_away_extract_fan_setpoint
+      data:
+        value: "{{ target | int }}"
+    - action: number.set_value
+      target:
+        entity_id: number.flexit_nordic_home_supply_fan_setpoint
+      data:
+        value: "{{ target | int }}"
+    - action: number.set_value
+      target:
+        entity_id: number.flexit_nordic_home_extract_fan_setpoint
+      data:
+        value: "{{ target | int + 1 }}"
+    else:
+    - action: number.set_value
+      target:
+        entity_id: number.flexit_nordic_home_supply_fan_setpoint
+      data:
+        value: "{{ target | int }}"
+    - action: number.set_value
+      target:
+        entity_id: number.flexit_nordic_home_extract_fan_setpoint
+      data:
+        value: "{{ target | int + 1 }}"
+    - action: number.set_value
+      target:
+        entity_id: number.flexit_nordic_away_supply_fan_setpoint
+      data:
+        value: "{{ target | int }}"
+    - action: number.set_value
+      target:
+        entity_id: number.flexit_nordic_away_extract_fan_setpoint
+      data:
+        value: "{{ target | int }}"
+  - action: logbook.log
+    data:
+      name: Flexit fans
+      entity_id: number.flexit_nordic_home_supply_fan_setpoint
+      message: >-
+        {{ current }} -> {{ target }} % (outdoor 1 h average {{ outdoor }} C)
+  mode: single

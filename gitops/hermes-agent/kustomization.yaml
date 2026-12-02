@@ -42,17 +42,22 @@ configMapGenerator:
   files:
   - cron/jobs.yaml
   - cron/cron_sync.py
-# pinned CAD packages for the cad-venv init container; a pin bump rolls the pod and rebuilds the venv
+# CAD tooling: pinned packages for the cad-venv init container, and the 3D-printing helpers
+# (bambu-studio init container + mounted at /opt/cad). A change rolls the pod; the venv rebuilds and
+# Bambu Studio re-checks its fingerprint (download only on a version change).
 - name: hermes-agent-cad
   files:
   - cad/requirements.txt
+  - cad/gl_stub.sh
+  - cad/bambu_studio.py
+  - cad/bambu3mf.py
 
 images:
 - name: nousresearch/hermes-agent
-  newTag: v2026.9.24
+  newTag: v0.23.5
 - name: alpine/k8s
-  newTag: 1.37.2
+  newTag: 1.37.3
 - name: ghcr.io/home-assistant/home-assistant
-  newTag: 2026.11.1
+  newTag: 2026.11.3
 - name: quay.io/oauth2-proxy/oauth2-proxy
   newTag: v7.15.6

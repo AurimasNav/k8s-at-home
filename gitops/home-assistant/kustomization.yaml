@@ -90,7 +90,7 @@ generatorOptions:
 
 helmCharts:
 - name: home-assistant
-  version: 0.3.91
+  version: 0.3.93
   repo: http://pajikos.github.io/home-assistant-helm-chart/
   releaseName: home-assistant
   includeCRDs: true
@@ -125,5 +125,5 @@ patches:
 # rendered chart. Built by AurimasNav/home-assistant-image: <HA version>.<build number>.
 images:
 - name: ghcr.io/aurimasnav/home-assistant-image
-  newTag: 2026.11.1.2
-  digest: sha256:6191107a1834753e44fa565e154fac10f88ac62c383dec37e91dc0ae48187a41
+  newTag: 2026.11.3.52
+  digest: sha256:6d9bff601fa6a4ec44a3df3b5c10925f54ecea65953fa695837f7d029a48557a
