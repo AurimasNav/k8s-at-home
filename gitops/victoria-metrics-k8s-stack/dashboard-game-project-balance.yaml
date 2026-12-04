@@ -1,0 +1,1800 @@
+# Game project, balance over time: one bar per session of the game (what it sends to
+# gitops/otel-collector, service.name game-project; see dashboard-game-project.yaml), to compare
+# sessions and commits. Each bar is labelled with the session (service.instance.id, its start time)
+# and, when the game sent it, the commit (game.commit), so a jump points to a change.
+# Runs = deployment.environment.name: playtest (the designer's play) or scripted.
+# Rates are per minute or hour of play: the largest `played` (seconds of play, menus and pauses not
+# counted) among a session's records. Everything comes from the event log in Loki, except frame
+# time (VictoriaMetrics, filtered by the hidden Sessions list, since the first scripted runs carry
+# no deployment_environment_name label there).
+# Default range 30 days: Loki refuses a query over more than 30 days (its max_query_length, 721h).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-game-project-balance
+  namespace: victoriametrics
+  labels:
+    grafana_dashboard: "1"
+data:
+  game-project-balance.json: |
+    {
+      "uid": "game-project-balance",
+      "title": "Game project / Balance over time",
+      "description": "One bar per session of the game, to see how balance moves from session to session and from commit to commit. Runs picks the designer's play or the scripted runs.",
+      "tags": [
+        "game-project"
+      ],
+      "editable": true,
+      "graphTooltip": 1,
+      "schemaVersion": 39,
+      "version": 1,
+      "id": null,
+      "links": [
+        {
+          "title": "Game project",
+          "type": "dashboards",
+          "tags": [
+            "game-project"
+          ],
+          "asDropdown": false,
+          "includeVars": true,
+          "keepTime": true,
+          "targetBlank": false,
+          "icon": "external link",
+          "tooltip": "",
+          "url": ""
+        }
+      ],
+      "time": {
+        "from": "now-30d",
+        "to": "now"
+      },
+      "refresh": "",
+      "timezone": "browser",
+      "timepicker": {},
+      "annotations": {
+        "list": []
+      },
+      "templating": {
+        "list": [
+          {
+            "name": "runs",
+            "label": "Runs",
+            "description": "Which runs to show: Real play (the designer playing, deployment.environment.name playtest), Scripted (the game's scripted play sessions, scripted) or All.",
+            "type": "custom",
+            "query": "Real play : playtest, Scripted : scripted",
+            "options": [
+              {
+                "selected": false,
+                "text": "All",
+                "value": "$__all"
+              },
+              {
+                "selected": true,
+                "text": "Real play",
+                "value": "playtest"
+              },
+              {
+                "selected": false,
+                "text": "Scripted",
+                "value": "scripted"
+              }
+            ],
+            "current": {
+              "selected": true,
+              "text": "Real play",
+              "value": "playtest"
+            },
+            "multi": false,
+            "includeAll": true,
+            "allValue": ".*",
+            "hide": 0
+          },
+          {
+            "name": "sessions",
+            "label": "Sessions",
+            "description": "The runs of the chosen kind in the time range (for the VictoriaMetrics panel; older runs have no deployment_environment_name label there).",
+            "type": "query",
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "definition": "label_values({service_name=\"game-project\", deployment_environment_name=~\"$runs\"}, service_instance_id)",
+            "query": {
+              "label": "service_instance_id",
+              "refId": "LokiVariableQueryEditor-VariableQuery",
+              "stream": "{service_name=\"game-project\", deployment_environment_name=~\"$runs\"}",
+              "type": 1
+            },
+            "refresh": 2,
+            "multi": true,
+            "includeAll": true,
+            "current": {
+              "text": [
+                "All"
+              ],
+              "value": [
+                "$__all"
+              ]
+            },
+            "sort": 1,
+            "hide": 2
+          }
+        ]
+      },
+      "panels": [
+        {
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 0
+          },
+          "id": 100,
+          "panels": [],
+          "title": "Sessions",
+          "type": "row"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "description": "Play time of each session (the game's played seconds: menus and pauses don't count). The rates below are per minute or hour of this.",
+          "fieldConfig": {
+            "defaults": {
+              "unit": "m",
+              "decimals": 1,
+              "min": 0,
+              "custom": {
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "lineWidth": 1,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 9,
+            "w": 24,
+            "x": 0,
+            "y": 1
+          },
+          "id": 1,
+          "options": {
+            "barRadius": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "fullHighlight": false,
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": false
+            },
+            "orientation": "vertical",
+            "showValue": "auto",
+            "stacking": "none",
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "xField": "run",
+            "xTickLabelRotation": -45,
+            "xTickLabelSpacing": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "expr": "max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run) / 60",
+              "refId": "A",
+              "legendFormat": "__auto",
+              "queryType": "instant"
+            }
+          ],
+          "title": "Minutes played",
+          "transformations": [
+            {
+              "id": "reduce",
+              "options": {
+                "mode": "seriesToRows",
+                "reducers": [
+                  "lastNotNull"
+                ],
+                "labelsToFields": true
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "field": "run",
+                    "desc": false
+                  }
+                ]
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Field": true
+                },
+                "indexByName": {
+                  "run": 0,
+                  "Last *": 1
+                },
+                "renameByName": {
+                  "Last *": "Minutes played"
+                }
+              }
+            }
+          ],
+          "type": "barchart"
+        },
+        {
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 10
+          },
+          "id": 101,
+          "panels": [],
+          "title": "Pace",
+          "type": "row"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "description": "Experience from kills (kill records' experience) per minute played.",
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 1,
+              "min": 0,
+              "custom": {
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "lineWidth": 1,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "green"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 11
+          },
+          "id": 2,
+          "options": {
+            "barRadius": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "fullHighlight": false,
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": false
+            },
+            "orientation": "vertical",
+            "showValue": "auto",
+            "stacking": "none",
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "xField": "run",
+            "xTickLabelRotation": -45,
+            "xTickLabelSpacing": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "expr": "(sum by (run) (sum_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"kill\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, experience | unwrap experience | __error__=\"\" [$__range])) or 0 * max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run)) / (max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run) / 60)",
+              "refId": "A",
+              "legendFormat": "__auto",
+              "queryType": "instant"
+            }
+          ],
+          "title": "Experience per minute",
+          "transformations": [
+            {
+              "id": "reduce",
+              "options": {
+                "mode": "seriesToRows",
+                "reducers": [
+                  "lastNotNull"
+                ],
+                "labelsToFields": true
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "field": "run",
+                    "desc": false
+                  }
+                ]
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Field": true
+                },
+                "indexByName": {
+                  "run": 0,
+                  "Last *": 1
+                },
+                "renameByName": {
+                  "Last *": "Experience per minute"
+                }
+              }
+            }
+          ],
+          "type": "barchart"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "description": "Enemies killed per minute played.",
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 2,
+              "min": 0,
+              "custom": {
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "lineWidth": 1,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "green"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 11
+          },
+          "id": 3,
+          "options": {
+            "barRadius": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "fullHighlight": false,
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": false
+            },
+            "orientation": "vertical",
+            "showValue": "auto",
+            "stacking": "none",
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "xField": "run",
+            "xTickLabelRotation": -45,
+            "xTickLabelSpacing": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "expr": "(sum by (run) (count_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"kill\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run [$__range])) or 0 * max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run)) / (max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run) / 60)",
+              "refId": "A",
+              "legendFormat": "__auto",
+              "queryType": "instant"
+            }
+          ],
+          "title": "Kills per minute",
+          "transformations": [
+            {
+              "id": "reduce",
+              "options": {
+                "mode": "seriesToRows",
+                "reducers": [
+                  "lastNotNull"
+                ],
+                "labelsToFields": true
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "field": "run",
+                    "desc": false
+                  }
+                ]
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Field": true
+                },
+                "indexByName": {
+                  "run": 0,
+                  "Last *": 1
+                },
+                "renameByName": {
+                  "Last *": "Kills per minute"
+                }
+              }
+            }
+          ],
+          "type": "barchart"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "description": "Levels gained (level records) per hour played. 0: no level gained in that session.",
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 1,
+              "min": 0,
+              "custom": {
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "lineWidth": 1,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "purple"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 21
+          },
+          "id": 4,
+          "options": {
+            "barRadius": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "fullHighlight": false,
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": false
+            },
+            "orientation": "vertical",
+            "showValue": "auto",
+            "stacking": "none",
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "xField": "run",
+            "xTickLabelRotation": -45,
+            "xTickLabelSpacing": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "expr": "(sum by (run) (count_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"level\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run [$__range])) or 0 * max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run)) / (max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run) / 3600)",
+              "refId": "A",
+              "legendFormat": "__auto",
+              "queryType": "instant"
+            }
+          ],
+          "title": "Levels per hour",
+          "transformations": [
+            {
+              "id": "reduce",
+              "options": {
+                "mode": "seriesToRows",
+                "reducers": [
+                  "lastNotNull"
+                ],
+                "labelsToFields": true
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "field": "run",
+                    "desc": false
+                  }
+                ]
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Field": true
+                },
+                "indexByName": {
+                  "run": 0,
+                  "Last *": 1
+                },
+                "renameByName": {
+                  "Last *": "Levels per hour"
+                }
+              }
+            }
+          ],
+          "type": "barchart"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "description": "Average seconds from the first blow that landed to the enemy's death (kill records' seconds), by enemy kind.",
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 1,
+              "min": 0,
+              "custom": {
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "lineWidth": 1,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 21
+          },
+          "id": 5,
+          "options": {
+            "barRadius": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "fullHighlight": false,
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "orientation": "vertical",
+            "showValue": "auto",
+            "stacking": "none",
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "xField": "run\\what",
+            "xTickLabelRotation": -45,
+            "xTickLabelSpacing": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "expr": "sum by (run, what) (sum_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"kill\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, what, seconds | unwrap seconds | __error__=\"\" [$__range])) / sum by (run, what) (count_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"kill\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, what [$__range]))",
+              "refId": "A",
+              "legendFormat": "__auto",
+              "queryType": "instant"
+            }
+          ],
+          "title": "Time to kill, by enemy",
+          "transformations": [
+            {
+              "id": "reduce",
+              "options": {
+                "mode": "seriesToRows",
+                "reducers": [
+                  "lastNotNull"
+                ],
+                "labelsToFields": true
+              }
+            },
+            {
+              "id": "groupingToMatrix",
+              "options": {
+                "columnField": "what",
+                "rowField": "run",
+                "valueField": "Last *",
+                "emptyValue": "null"
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "field": "run\\what",
+                    "desc": false
+                  }
+                ]
+              }
+            }
+          ],
+          "type": "barchart"
+        },
+        {
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 31
+          },
+          "id": 102,
+          "panels": [],
+          "title": "Danger",
+          "type": "row"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "description": "Damage the hero took (hurt records' amount, burning and bleeding included) per minute played.",
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 1,
+              "min": 0,
+              "custom": {
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "lineWidth": 1,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "red"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 32
+          },
+          "id": 6,
+          "options": {
+            "barRadius": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "fullHighlight": false,
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": false
+            },
+            "orientation": "vertical",
+            "showValue": "auto",
+            "stacking": "none",
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "xField": "run",
+            "xTickLabelRotation": -45,
+            "xTickLabelSpacing": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "expr": "(sum by (run) (sum_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"hurt\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, amount | unwrap amount | __error__=\"\" [$__range])) or 0 * max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run)) / (max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run) / 60)",
+              "refId": "A",
+              "legendFormat": "__auto",
+              "queryType": "instant"
+            }
+          ],
+          "title": "Damage taken per minute",
+          "transformations": [
+            {
+              "id": "reduce",
+              "options": {
+                "mode": "seriesToRows",
+                "reducers": [
+                  "lastNotNull"
+                ],
+                "labelsToFields": true
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "field": "run",
+                    "desc": false
+                  }
+                ]
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Field": true
+                },
+                "indexByName": {
+                  "run": 0,
+                  "Last *": 1
+                },
+                "renameByName": {
+                  "Last *": "Damage taken per minute"
+                }
+              }
+            }
+          ],
+          "type": "barchart"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "description": "The same, by what dealt it (an enemy kind, burning, bleeding).",
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 1,
+              "min": 0,
+              "custom": {
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "lineWidth": 1,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 32
+          },
+          "id": 7,
+          "options": {
+            "barRadius": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "fullHighlight": false,
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "orientation": "vertical",
+            "showValue": "auto",
+            "stacking": "none",
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "xField": "run\\what",
+            "xTickLabelRotation": -45,
+            "xTickLabelSpacing": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "expr": "sum by (run, what) (sum_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"hurt\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, what, amount | unwrap amount | __error__=\"\" [$__range])) / on (run) group_left () (max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run) / 60)",
+              "refId": "A",
+              "legendFormat": "__auto",
+              "queryType": "instant"
+            }
+          ],
+          "title": "Damage taken per minute, by source",
+          "transformations": [
+            {
+              "id": "reduce",
+              "options": {
+                "mode": "seriesToRows",
+                "reducers": [
+                  "lastNotNull"
+                ],
+                "labelsToFields": true
+              }
+            },
+            {
+              "id": "groupingToMatrix",
+              "options": {
+                "columnField": "what",
+                "rowField": "run",
+                "valueField": "Last *",
+                "emptyValue": "null"
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "field": "run\\what",
+                    "desc": false
+                  }
+                ]
+              }
+            }
+          ],
+          "type": "barchart"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "description": "Times the hero was beaten down (death records) per hour played. 0: no death in that session.",
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 1,
+              "min": 0,
+              "custom": {
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "lineWidth": 1,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "red"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 42
+          },
+          "id": 8,
+          "options": {
+            "barRadius": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "fullHighlight": false,
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": false
+            },
+            "orientation": "vertical",
+            "showValue": "auto",
+            "stacking": "none",
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "xField": "run",
+            "xTickLabelRotation": -45,
+            "xTickLabelSpacing": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "expr": "(sum by (run) (count_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"death\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run [$__range])) or 0 * max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run)) / (max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run) / 3600)",
+              "refId": "A",
+              "legendFormat": "__auto",
+              "queryType": "instant"
+            }
+          ],
+          "title": "Deaths per hour",
+          "transformations": [
+            {
+              "id": "reduce",
+              "options": {
+                "mode": "seriesToRows",
+                "reducers": [
+                  "lastNotNull"
+                ],
+                "labelsToFields": true
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "field": "run",
+                    "desc": false
+                  }
+                ]
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Field": true
+                },
+                "indexByName": {
+                  "run": 0,
+                  "Last *": 1
+                },
+                "renameByName": {
+                  "Last *": "Deaths per hour"
+                }
+              }
+            }
+          ],
+          "type": "barchart"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "description": "Each death: the session, what killed the hero (the last thing that hurt it) and where (place, area).",
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "inspect": false
+              },
+              "unit": "short",
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 42
+          },
+          "id": 9,
+          "options": {
+            "cellHeight": "sm",
+            "footer": {
+              "show": false,
+              "reducer": [
+                "sum"
+              ],
+              "countRows": false,
+              "fields": ""
+            },
+            "showHeader": true
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "expr": "sum by (run, what, place, area) (count_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"death\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, what, place, area [$__range]))",
+              "queryType": "instant",
+              "refId": "A",
+              "legendFormat": "__auto"
+            }
+          ],
+          "title": "Deaths: what killed the hero, and where",
+          "transformations": [
+            {
+              "id": "reduce",
+              "options": {
+                "mode": "seriesToRows",
+                "reducers": [
+                  "lastNotNull"
+                ],
+                "labelsToFields": true
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "field": "run",
+                    "desc": true
+                  }
+                ]
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Field": true
+                },
+                "indexByName": {
+                  "run": 0,
+                  "what": 1,
+                  "place": 2,
+                  "area": 3,
+                  "Last *": 4
+                },
+                "renameByName": {
+                  "run": "Session",
+                  "what": "Killed by",
+                  "place": "Place",
+                  "area": "Area",
+                  "Last *": "Deaths"
+                }
+              }
+            }
+          ],
+          "type": "table"
+        },
+        {
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 52
+          },
+          "id": 103,
+          "panels": [],
+          "title": "How they play",
+          "type": "row"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "description": "Skills and dodges used (skill and dodge records) per minute played. The plain attack is not a skill: its blows are under Blows that landed (strike).",
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 2,
+              "min": 0,
+              "custom": {
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "lineWidth": 1,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 53
+          },
+          "id": 10,
+          "options": {
+            "barRadius": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "fullHighlight": false,
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "orientation": "vertical",
+            "showValue": "auto",
+            "stacking": "none",
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "xField": "run\\what",
+            "xTickLabelRotation": -45,
+            "xTickLabelSpacing": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "expr": "sum by (run, what) (count_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=~\"skill|dodge\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, what [$__range])) / on (run) group_left () (max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run) / 60)",
+              "refId": "A",
+              "legendFormat": "__auto",
+              "queryType": "instant"
+            }
+          ],
+          "title": "Skill uses per minute, by skill",
+          "transformations": [
+            {
+              "id": "reduce",
+              "options": {
+                "mode": "seriesToRows",
+                "reducers": [
+                  "lastNotNull"
+                ],
+                "labelsToFields": true
+              }
+            },
+            {
+              "id": "groupingToMatrix",
+              "options": {
+                "columnField": "what",
+                "rowField": "run",
+                "valueField": "Last *",
+                "emptyValue": "null"
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "field": "run\\what",
+                    "desc": false
+                  }
+                ]
+              }
+            }
+          ],
+          "type": "barchart"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "description": "Share of the hero's blows that landed (hit records' result: landed, against missed, blocked or avoided), by skill; strike is the plain attack.",
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "decimals": 0,
+              "min": 0,
+              "custom": {
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "axisSoftMax": 1,
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "lineWidth": 1,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 53
+          },
+          "id": 11,
+          "options": {
+            "barRadius": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "fullHighlight": false,
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "orientation": "vertical",
+            "showValue": "auto",
+            "stacking": "none",
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "xField": "run\\skill",
+            "xTickLabelRotation": -45,
+            "xTickLabelSpacing": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "expr": "(sum by (run, skill) (count_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"hit\" | result=\"landed\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, skill [$__range])) or 0 * sum by (run, skill) (count_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"hit\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, skill [$__range]))) / sum by (run, skill) (count_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"hit\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, skill [$__range]))",
+              "refId": "A",
+              "legendFormat": "__auto",
+              "queryType": "instant"
+            }
+          ],
+          "title": "Blows that landed, by skill",
+          "transformations": [
+            {
+              "id": "reduce",
+              "options": {
+                "mode": "seriesToRows",
+                "reducers": [
+                  "lastNotNull"
+                ],
+                "labelsToFields": true
+              }
+            },
+            {
+              "id": "groupingToMatrix",
+              "options": {
+                "columnField": "skill",
+                "rowField": "run",
+                "valueField": "Last *",
+                "emptyValue": "null"
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "field": "run\\skill",
+                    "desc": false
+                  }
+                ]
+              }
+            }
+          ],
+          "type": "barchart"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "description": "Items that dropped from monsters, bosses and chests (drop records; not items the hero dropped) per hour played, by rarity.",
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 1,
+              "min": 0,
+              "custom": {
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "lineWidth": 1,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "color": {
+                "mode": "palette-classic"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 24,
+            "x": 0,
+            "y": 63
+          },
+          "id": 12,
+          "options": {
+            "barRadius": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "fullHighlight": false,
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "orientation": "vertical",
+            "showValue": "auto",
+            "stacking": "none",
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "xField": "run\\item_rarity",
+            "xTickLabelRotation": -45,
+            "xTickLabelSpacing": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "expr": "sum by (run, item_rarity) (count_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"drop\" | source!=\"other\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, item_rarity [$__range])) / on (run) group_left () (max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run) / 3600)",
+              "refId": "A",
+              "legendFormat": "__auto",
+              "queryType": "instant"
+            }
+          ],
+          "title": "Loot found per hour, by rarity",
+          "transformations": [
+            {
+              "id": "reduce",
+              "options": {
+                "mode": "seriesToRows",
+                "reducers": [
+                  "lastNotNull"
+                ],
+                "labelsToFields": true
+              }
+            },
+            {
+              "id": "groupingToMatrix",
+              "options": {
+                "columnField": "item_rarity",
+                "rowField": "run",
+                "valueField": "Last *",
+                "emptyValue": "null"
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "field": "run\\item_rarity",
+                    "desc": false
+                  }
+                ]
+              }
+            }
+          ],
+          "type": "barchart"
+        },
+        {
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 73
+          },
+          "id": 104,
+          "panels": [],
+          "title": "Smoothness",
+          "type": "row"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "VictoriaMetrics"
+          },
+          "description": "95th percentile of the time between frames over the whole session (game.frame.time). The red area is above 16.7 ms (under 60 fps).",
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ms",
+              "decimals": 1,
+              "min": 0,
+              "custom": {
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "axisSoftMax": 20,
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "lineWidth": 1,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "thresholdsStyle": {
+                  "mode": "line+area"
+                }
+              },
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "orange"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 16.7
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 24,
+            "x": 0,
+            "y": 74
+          },
+          "id": 13,
+          "options": {
+            "barRadius": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "fullHighlight": false,
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": false
+            },
+            "orientation": "vertical",
+            "showValue": "auto",
+            "stacking": "none",
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "xField": "run",
+            "xTickLabelRotation": -45,
+            "xTickLabelSpacing": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "VictoriaMetrics"
+              },
+              "expr": "histogram_quantile(0.95, sum by (run, le) (label_replace(label_join(last_over_time(game_frame_time_milliseconds_bucket{service_name=\"game-project\", instance=~\"$sessions\"}[$__range]), \"run\", \" \", \"instance\", \"game_commit\"), \"run\", \"$1\", \"run\", \"(.+?) ?\")))",
+              "refId": "A",
+              "legendFormat": "__auto",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "title": "Frame time p95",
+          "transformations": [
+            {
+              "id": "reduce",
+              "options": {
+                "mode": "seriesToRows",
+                "reducers": [
+                  "lastNotNull"
+                ],
+                "labelsToFields": true
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "field": "run",
+                    "desc": false
+                  }
+                ]
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Field": true
+                },
+                "indexByName": {
+                  "run": 0,
+                  "Last *": 1
+                },
+                "renameByName": {
+                  "Last *": "Frame time p95"
+                }
+              }
+            }
+          ],
+          "type": "barchart"
+        }
+      ]
+    }

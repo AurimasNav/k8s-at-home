@@ -1,10 +1,12 @@
-# Game project playtests: what the game on the designer's PC sends to gitops/otel-collector
-# (receiver otlp/game, service.name game-project). Its event log is in Loki: one record per event,
-# attribute event.name (kill, hurt, death, level_up, loot, skill, place). Its counters
-# (game.kills, game.experience, game.damage.dealt, game.damage.taken) and frame-time histogram
-# (game.frame.time, ms) are in VictoriaMetrics. Session = one run of the game (service.instance.id).
-# The names are the ones the README ("Game telemetry") asks the game for; the game side settles
-# them, so a query may need a small change once real data flows.
+# Game project playtests: what the game sends to gitops/otel-collector (receiver otlp/game,
+# service.name game-project), from the designer's play and from the game's scripted play sessions.
+# Its event log is in Loki: one record per event, attribute event.name (kill, hit, hurt, death,
+# level, skill, dodge, drop, pickup, place, ...; the game's docs/development.md, "The playtest
+# log"). Its counters (game.kills, game.experience, game.damage.dealt, game.damage.taken) and
+# frame-time histogram (game.frame.time, ms) are in VictoriaMetrics. Session = one run of the game
+# (service.instance.id). Runs = deployment.environment.name: playtest (the designer's play) or
+# scripted; a Loki index label, and a label of every metric series.
+# One bar per session over weeks: dashboard-game-project-balance.yaml.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -17,7 +19,7 @@ data:
     {
       "uid": "game-project",
       "title": "Game project / Playtest",
-      "description": "Playtest sessions of the game on the designer's PC: events from its log (Loki) and its counters and frame time (VictoriaMetrics).",
+      "description": "Playtest sessions of the game: events from its log (Loki) and its counters and frame time (VictoriaMetrics). Runs picks the designer's play or the scripted runs.",
       "tags": [
         "game-project"
       ],
@@ -26,7 +28,22 @@ data:
       "schemaVersion": 39,
       "version": 1,
       "id": null,
-      "links": [],
+      "links": [
+        {
+          "title": "Game project",
+          "type": "dashboards",
+          "tags": [
+            "game-project"
+          ],
+          "asDropdown": false,
+          "includeVars": true,
+          "keepTime": true,
+          "targetBlank": false,
+          "icon": "external link",
+          "tooltip": "",
+          "url": ""
+        }
+      ],
       "time": {
         "from": "now-3h",
         "to": "now"
@@ -40,25 +57,57 @@ data:
       "templating": {
         "list": [
           {
+            "name": "runs",
+            "label": "Runs",
+            "description": "Which runs to show: Real play (the designer playing, deployment.environment.name playtest), Scripted (the game's scripted play sessions, scripted) or All.",
+            "type": "custom",
+            "query": "Real play : playtest, Scripted : scripted",
+            "options": [
+              {
+                "selected": false,
+                "text": "All",
+                "value": "$__all"
+              },
+              {
+                "selected": true,
+                "text": "Real play",
+                "value": "playtest"
+              },
+              {
+                "selected": false,
+                "text": "Scripted",
+                "value": "scripted"
+              }
+            ],
+            "current": {
+              "selected": true,
+              "text": "Real play",
+              "value": "playtest"
+            },
+            "multi": false,
+            "includeAll": true,
+            "allValue": ".*",
+            "hide": 0
+          },
+          {
             "name": "session",
             "label": "Session",
-            "description": "One run of the game (its service.instance.id). All: every session in the time range.",
+            "description": "One run of the game (its service.instance.id), among the Runs chosen. All: every one of those runs in the time range.",
             "type": "query",
             "datasource": {
               "type": "loki",
               "uid": "P8E80F9AEF21F6940"
             },
-            "definition": "label_values({service_name=\"game-project\"}, service_instance_id)",
+            "definition": "label_values({service_name=\"game-project\", deployment_environment_name=~\"$runs\"}, service_instance_id)",
             "query": {
               "label": "service_instance_id",
               "refId": "LokiVariableQueryEditor-VariableQuery",
-              "stream": "{service_name=\"game-project\"}",
+              "stream": "{service_name=\"game-project\", deployment_environment_name=~\"$runs\"}",
               "type": 1
             },
             "refresh": 2,
             "multi": false,
             "includeAll": true,
-            "allValue": ".*",
             "current": {
               "text": "All",
               "value": "$__all"
@@ -177,7 +226,7 @@ data:
           },
           "targets": [
             {
-              "expr": "sum(count_over_time({service_name=\"game-project\",service_instance_id=~\"$session\"} | event_name=\"death\" [$__range]))",
+              "expr": "sum(count_over_time({service_name=\"game-project\",deployment_environment_name=~\"$runs\",service_instance_id=~\"$session\"} | event_name=\"death\" [$__range]))",
               "queryType": "instant",
               "datasource": {
                 "type": "loki",
@@ -194,7 +243,7 @@ data:
             "type": "loki",
             "uid": "P8E80F9AEF21F6940"
           },
-          "description": "Levels gained (log events with event.name = level_up).",
+          "description": "Levels gained (log events with event.name = level).",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -230,7 +279,7 @@ data:
           },
           "targets": [
             {
-              "expr": "sum(count_over_time({service_name=\"game-project\",service_instance_id=~\"$session\"} | event_name=\"level_up\" [$__range]))",
+              "expr": "sum(count_over_time({service_name=\"game-project\",deployment_environment_name=~\"$runs\",service_instance_id=~\"$session\"} | event_name=\"level\" [$__range]))",
               "queryType": "instant",
               "datasource": {
                 "type": "loki",
@@ -422,7 +471,7 @@ data:
             "type": "loki",
             "uid": "P8E80F9AEF21F6940"
           },
-          "description": "How many of each event the game logged in the selected time range (kill, hurt, death, level_up, loot, skill, place, ...).",
+          "description": "How many of each event the game logged in the selected time range (kill, hit, hurt, death, level, skill, drop, place, ...).",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -461,7 +510,7 @@ data:
                 "type": "loki",
                 "uid": "P8E80F9AEF21F6940"
               },
-              "expr": "sum by (event_name) (count_over_time({service_name=\"game-project\",service_instance_id=~\"$session\"} | event_name!=\"\" [$__range]))",
+              "expr": "sum by (event_name) (count_over_time({service_name=\"game-project\",deployment_environment_name=~\"$runs\",service_instance_id=~\"$session\"} | event_name!=\"\" [$__range]))",
               "legendFormat": "{{event_name}}",
               "queryType": "instant",
               "refId": "A"
@@ -520,7 +569,7 @@ data:
                 "type": "loki",
                 "uid": "P8E80F9AEF21F6940"
               },
-              "expr": "sum by (event_name) (count_over_time({service_name=\"game-project\",service_instance_id=~\"$session\"} | event_name!=\"\" [$__auto]))",
+              "expr": "sum by (event_name) (count_over_time({service_name=\"game-project\",deployment_environment_name=~\"$runs\",service_instance_id=~\"$session\"} | event_name!=\"\" [$__auto]))",
               "legendFormat": "{{event_name}}",
               "queryType": "range",
               "refId": "A"
@@ -742,7 +791,7 @@ data:
                 "type": "loki",
                 "uid": "P8E80F9AEF21F6940"
               },
-              "expr": "{service_name=\"game-project\",service_instance_id=~\"$session\"} | detected_level=~\"warn|error|critical|fatal\"",
+              "expr": "{service_name=\"game-project\",deployment_environment_name=~\"$runs\",service_instance_id=~\"$session\"} | detected_level=~\"warn|error|critical|fatal\"",
               "queryType": "range",
               "refId": "A"
             }
@@ -779,7 +828,7 @@ data:
                 "type": "loki",
                 "uid": "P8E80F9AEF21F6940"
               },
-              "expr": "{service_name=\"game-project\",service_instance_id=~\"$session\"}",
+              "expr": "{service_name=\"game-project\",deployment_environment_name=~\"$runs\",service_instance_id=~\"$session\"}",
               "queryType": "range",
               "refId": "A"
             }
