@@ -5,8 +5,8 @@
 # Runs = deployment.environment.name: playtest (the designer's play) or scripted.
 # Rates are per minute or hour of play: the largest `played` (seconds of play, menus and pauses not
 # counted) among a session's records. Everything comes from the event log in Loki, except frame
-# time (VictoriaMetrics, filtered by the hidden Sessions list, since the first scripted runs carry
-# no deployment_environment_name label there).
+# rate: frames per second from the frame-time histogram in VictoriaMetrics, filtered by the hidden
+# Sessions list, since the first scripted runs carry no deployment_environment_name label there.
 # Default range 30 days: Loki refuses a query over more than 30 days (its max_query_length, 721h).
 apiVersion: v1
 kind: ConfigMap
@@ -1667,16 +1667,16 @@ data:
             "type": "prometheus",
             "uid": "VictoriaMetrics"
           },
-          "description": "95th percentile of the time between frames over the whole session (game.frame.time). The red area is above 16.7 ms (under 60 fps).",
+          "description": "Frame rate of the slowest 5% of frames in each session, higher is better: the stutter you feel. Bars: red below 60 FPS, grey from 60, green from 120 (dashed lines). The game's frame-time buckets run from 4 to 50 ms, so a rate below 20 FPS shows as 20 and one above 250 FPS is an estimate.",
           "fieldConfig": {
             "defaults": {
-              "unit": "ms",
-              "decimals": 1,
+              "unit": "suffix:FPS",
+              "decimals": 0,
               "min": 0,
               "custom": {
                 "axisPlacement": "auto",
                 "axisSoftMin": 0,
-                "axisSoftMax": 20,
+                "axisSoftMax": 130,
                 "fillOpacity": 80,
                 "gradientMode": "none",
                 "hideFrom": {
@@ -1689,23 +1689,26 @@ data:
                   "type": "linear"
                 },
                 "thresholdsStyle": {
-                  "mode": "line+area"
+                  "mode": "dashed"
                 }
               },
               "color": {
-                "mode": "fixed",
-                "fixedColor": "orange"
+                "mode": "thresholds"
               },
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "transparent",
+                    "color": "red",
                     "value": null
                   },
                   {
-                    "color": "red",
-                    "value": 16.7
+                    "color": "text",
+                    "value": 60
+                  },
+                  {
+                    "color": "green",
+                    "value": 120
                   }
                 ]
               }
@@ -1714,7 +1717,7 @@ data:
           },
           "gridPos": {
             "h": 10,
-            "w": 24,
+            "w": 12,
             "x": 0,
             "y": 74
           },
@@ -1747,14 +1750,14 @@ data:
                 "type": "prometheus",
                 "uid": "VictoriaMetrics"
               },
-              "expr": "histogram_quantile(0.95, sum by (run, le) (label_replace(label_join(last_over_time(game_frame_time_milliseconds_bucket{service_name=\"game-project\", instance=~\"$sessions\"}[$__range]), \"run\", \" \", \"instance\", \"game_commit\"), \"run\", \"$1\", \"run\", \"(.+?) ?\")))",
+              "expr": "1000 / histogram_quantile(0.95, sum by (run, le) (label_replace(label_join(last_over_time(game_frame_time_milliseconds_bucket{service_name=\"game-project\", instance=~\"$sessions\"}[$__range]), \"run\", \" \", \"instance\", \"game_commit\"), \"run\", \"$1\", \"run\", \"(.+?) ?\")))",
               "refId": "A",
               "legendFormat": "__auto",
               "instant": true,
               "range": false
             }
           ],
-          "title": "Frame time p95",
+          "title": "FPS in the worst 5% of frames",
           "transformations": [
             {
               "id": "reduce",
@@ -1789,7 +1792,144 @@ data:
                   "Last *": 1
                 },
                 "renameByName": {
-                  "Last *": "Frame time p95"
+                  "Last *": "FPS in the worst 5% of frames"
+                }
+              }
+            }
+          ],
+          "type": "barchart"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "VictoriaMetrics"
+          },
+          "description": "The usual frame rate in each session (half the frames were at least this fast), higher is better. Bars: red below 60 FPS, grey from 60, green from 120 (dashed lines). The game's frame-time buckets run from 4 to 50 ms, so a rate below 20 FPS shows as 20 and one above 250 FPS is an estimate.",
+          "fieldConfig": {
+            "defaults": {
+              "unit": "suffix:FPS",
+              "decimals": 0,
+              "min": 0,
+              "custom": {
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "axisSoftMax": 130,
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "lineWidth": 1,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "thresholdsStyle": {
+                  "mode": "dashed"
+                }
+              },
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "text",
+                    "value": 60
+                  },
+                  {
+                    "color": "green",
+                    "value": 120
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 74
+          },
+          "id": 14,
+          "options": {
+            "barRadius": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "fullHighlight": false,
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": false
+            },
+            "orientation": "vertical",
+            "showValue": "auto",
+            "stacking": "none",
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "xField": "run",
+            "xTickLabelRotation": -45,
+            "xTickLabelSpacing": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "VictoriaMetrics"
+              },
+              "expr": "1000 / histogram_quantile(0.5, sum by (run, le) (label_replace(label_join(last_over_time(game_frame_time_milliseconds_bucket{service_name=\"game-project\", instance=~\"$sessions\"}[$__range]), \"run\", \" \", \"instance\", \"game_commit\"), \"run\", \"$1\", \"run\", \"(.+?) ?\")))",
+              "refId": "A",
+              "legendFormat": "__auto",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "title": "Typical FPS",
+          "transformations": [
+            {
+              "id": "reduce",
+              "options": {
+                "mode": "seriesToRows",
+                "reducers": [
+                  "lastNotNull"
+                ],
+                "labelsToFields": true
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "field": "run",
+                    "desc": false
+                  }
+                ]
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Field": true
+                },
+                "indexByName": {
+                  "run": 0,
+                  "Last *": 1
+                },
+                "renameByName": {
+                  "Last *": "Typical FPS"
                 }
               }
             }

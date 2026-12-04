@@ -3,9 +3,9 @@
 # Its event log is in Loki: one record per event, attribute event.name (kill, hit, hurt, death,
 # level, skill, dodge, drop, pickup, place, ...; the game's docs/development.md, "The playtest
 # log"). Its counters (game.kills, game.experience, game.damage.dealt, game.damage.taken) and
-# frame-time histogram (game.frame.time, ms) are in VictoriaMetrics. Session = one run of the game
-# (service.instance.id). Runs = deployment.environment.name: playtest (the designer's play) or
-# scripted; a Loki index label, and a label of every metric series.
+# frame-time histogram (game.frame.time, ms; shown as frames per second) are in VictoriaMetrics.
+# Session = one run of the game (service.instance.id). Runs = deployment.environment.name: playtest
+# (the designer's play) or scripted; a Loki index label, and a label of every metric series.
 # One bar per session over weeks: dashboard-game-project-balance.yaml.
 apiVersion: v1
 kind: ConfigMap
@@ -660,7 +660,7 @@ data:
             "type": "prometheus",
             "uid": "VictoriaMetrics"
           },
-          "description": "How long frames took (histogram game.frame.time, in ms). p50 is a typical frame, p99 the slow ones you feel as stutter. Dashed lines: 16.7 ms (60 fps) and 33.3 ms (30 fps).",
+          "description": "Frames per second, higher is better (from the game's frame times, game.frame.time). Typical: the usual rate (half the frames were at least this fast). Worst 5% and worst 1%: the rate of the slowest 5% and 1% of frames, the stutter you feel. Red below 60 FPS, green from 120. The game's frame-time buckets run from 4 to 50 ms, so a rate below 20 FPS shows as 20 and one above 250 FPS is an estimate.",
           "fieldConfig": {
             "defaults": {
               "custom": {
@@ -670,28 +670,30 @@ data:
                 "showPoints": "never",
                 "spanNulls": false,
                 "thresholdsStyle": {
-                  "mode": "dashed"
-                }
+                  "mode": "dashed+area"
+                },
+                "axisSoftMax": 130
               },
-              "unit": "ms",
+              "unit": "suffix:FPS",
               "min": 0,
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
+                    "color": "red",
                     "value": null
                   },
                   {
-                    "color": "orange",
-                    "value": 16.7
+                    "color": "text",
+                    "value": 60
                   },
                   {
-                    "color": "red",
-                    "value": 33.3
+                    "color": "green",
+                    "value": 120
                   }
                 ]
-              }
+              },
+              "decimals": 0
             },
             "overrides": []
           },
@@ -706,7 +708,7 @@ data:
             "legend": {
               "calcs": [
                 "mean",
-                "max"
+                "min"
               ],
               "displayMode": "list",
               "placement": "bottom",
@@ -723,8 +725,8 @@ data:
                 "type": "prometheus",
                 "uid": "VictoriaMetrics"
               },
-              "expr": "histogram_quantile(0.5, sum by (le) (rate(game_frame_time_milliseconds_bucket{service_name=\"game-project\",instance=~\"$session\"}[$__rate_interval])))",
-              "legendFormat": "p50",
+              "expr": "1000 / histogram_quantile(0.5, sum by (le) (rate(game_frame_time_milliseconds_bucket{service_name=\"game-project\",instance=~\"$session\"}[$__rate_interval])))",
+              "legendFormat": "Typical",
               "refId": "A"
             },
             {
@@ -732,8 +734,8 @@ data:
                 "type": "prometheus",
                 "uid": "VictoriaMetrics"
               },
-              "expr": "histogram_quantile(0.95, sum by (le) (rate(game_frame_time_milliseconds_bucket{service_name=\"game-project\",instance=~\"$session\"}[$__rate_interval])))",
-              "legendFormat": "p95",
+              "expr": "1000 / histogram_quantile(0.95, sum by (le) (rate(game_frame_time_milliseconds_bucket{service_name=\"game-project\",instance=~\"$session\"}[$__rate_interval])))",
+              "legendFormat": "Worst 5% of frames",
               "refId": "B"
             },
             {
@@ -741,12 +743,12 @@ data:
                 "type": "prometheus",
                 "uid": "VictoriaMetrics"
               },
-              "expr": "histogram_quantile(0.99, sum by (le) (rate(game_frame_time_milliseconds_bucket{service_name=\"game-project\",instance=~\"$session\"}[$__rate_interval])))",
-              "legendFormat": "p99",
+              "expr": "1000 / histogram_quantile(0.99, sum by (le) (rate(game_frame_time_milliseconds_bucket{service_name=\"game-project\",instance=~\"$session\"}[$__rate_interval])))",
+              "legendFormat": "Worst 1% of frames",
               "refId": "C"
             }
           ],
-          "title": "Frame time",
+          "title": "Frame rate (FPS)",
           "type": "timeseries"
         },
         {
