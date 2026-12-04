@@ -388,7 +388,7 @@
 - Everything the game sends is `service.name=game-project` (the collector sets it): Loki label `service_name="game-project"`; metrics get the label `service_name="game-project"` and `instance` = the game's `service.instance.id`. Traces are not accepted (`/v1/traces` answers 404).
 - Grafana dashboards (tag `game-project`, linked to each other at the top):
   - "Game project / Playtest" (`dashboard-game-project.yaml`, uid `game-project`): one session (or all) in detail.
-  - "Game project / Balance over time" (`dashboard-game-project-balance.yaml`, uid `game-project-balance`): one bar per session over the last 30 days (pace, danger, how the hero plays, frame time), each labelled with the session and, when sent, the commit.
+  - "Game project / Balance over time" (`dashboard-game-project-balance.yaml`, uid `game-project-balance`): one bar per session over the last 30 days (pace, danger, how the hero plays, frame rate in FPS), each labelled with the session and, when sent, the commit.
   - Both have **Runs**: Real play (`deployment.environment.name` `playtest`, the default), Scripted (`scripted`: the game's scripted play sessions) or All.
 - What the dashboards read (the game's `docs/development.md`, "The playtest log" and "Sending to the collector"):
   - logs: one record per event with the attribute `event.name` (`kill`, `hit`, `hurt`, `death`, `level`, `skill`, `dodge`, `drop`, `place`, ...) and the record's fields as attributes (the character's level as `character_level`); Loki shows them as `event_name` etc.
