@@ -14,7 +14,36 @@ livenessProbe:
 readinessProbe:
   timeoutSeconds: 5
 
+# The game on the designer's PC (game-project) sends logs and metrics from the home network:
+# receiver otlp/game below, on port 4319 with a token. service-game.yaml puts only this port on
+# a LAN IP; 4317/4318 stay cluster-only and need no token, as before.
+ports:
+  otlp-http-game:
+    enabled: true
+    containerPort: 4319
+    servicePort: 4319
+    protocol: TCP
+
+# The token for otlp/game (Doppler GAME_OTLP_TOKEN, externalsecret.yaml). Not optional: without
+# the Secret the new pod waits and the old one keeps running.
+extraEnvs:
+- name: GAME_OTLP_TOKEN
+  valueFrom:
+    secretKeyRef:
+      name: otel-collector-game
+      key: GAME_OTLP_TOKEN
+
+# A new token in Doppler reaches the Secret within 30 min (refreshInterval); Reloader then restarts
+# the collector, which reads the token only at start.
+annotations:
+  reloader.stakater.com/auto: "true"
+
 config:
+  extensions:
+    # Requests to otlp/game must carry "Authorization: Bearer <GAME_OTLP_TOKEN>"; others get 401.
+    bearertokenauth/game:
+      token: ${env:GAME_OTLP_TOKEN}
+
   receivers:
     otlp:
       protocols:
@@ -22,6 +51,15 @@ config:
           endpoint: 0.0.0.0:4317
         http:
           endpoint: 0.0.0.0:4318
+    # The game's own receiver: OTLP/HTTP only (/v1/logs, /v1/metrics; protobuf or JSON), token
+    # required. Its own pipelines below (logs/game, metrics/game) feed the same Loki and
+    # VictoriaMetrics; /v1/traces answers 404 (no traces pipeline for the game).
+    otlp/game:
+      protocols:
+        http:
+          endpoint: 0.0.0.0:4319
+          auth:
+            authenticator: bearertokenauth/game
 
   processors:
     memory_limiter:
@@ -49,6 +87,21 @@ config:
         - 'IsMatch(attributes["url.path"], ".*/livez$")'
         - 'IsMatch(attributes["url.path"], ".*/readyz$")'
         - 'IsMatch(attributes["url.path"], ".*/healthz$")'
+    # Everything that comes in through otlp/game is service.name=game-project, whatever the sender
+    # says, so the token can't write as another app. Loki indexes it as service_name.
+    resource/game:
+      attributes:
+      - key: service.name
+        value: game-project
+        action: upsert
+    # prometheusremotewrite turns only service.name/service.instance.id into labels (job/instance);
+    # the game's metrics also get service_name, the same filter as in Loki.
+    transform/game:
+      error_mode: ignore
+      metric_statements:
+      - context: datapoint
+        statements:
+        - set(attributes["service_name"], resource.attributes["service.name"])
 
   exporters:
     # Tempo is parked (argocd-apps/base/kustomization.yaml) until the RAM upgrade; to bring
@@ -63,6 +116,8 @@ config:
       verbosity: detailed
 
   service:
+    # health_check is the chart's default (the probes); a list here replaces it, so it is repeated.
+    extensions: [health_check, bearertokenauth/game]
     pipelines:
       traces:
         receivers: [otlp]
@@ -76,3 +131,13 @@ config:
         receivers: [otlp]
         processors: [memory_limiter, filter/drop_probes, batch]
         exporters: [otlp_http/loki, debug]
+      # The game (otlp/game). No debug exporter: a playtest sends many events a second, and they
+      # are all in Loki and VictoriaMetrics anyway.
+      metrics/game:
+        receivers: [otlp/game]
+        processors: [memory_limiter, resource/game, transform/game, batch]
+        exporters: [prometheusremotewrite/victoriametrics]
+      logs/game:
+        receivers: [otlp/game]
+        processors: [memory_limiter, resource/game, batch]
+        exporters: [otlp_http/loki]

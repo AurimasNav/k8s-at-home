@@ -1,0 +1,27 @@
+# The game on the designer's PC sends here: http://192.168.1.223:4319/v1/logs and /v1/metrics,
+# with "Authorization: Bearer <GAME_OTLP_TOKEN>" (values.yaml, receiver otlp/game).
+# Home network only: a MetalLB IP (gitops/metallb) that the router forwards no port to and no
+# DNS record names; loadBalancerSourceRanges also refuses anything from outside the LAN.
+# Plain HTTP: the token crosses the LAN unencrypted (see the README, "Game telemetry").
+# Only the game's port is here; 4317/4318 (no token) stay on the chart's ClusterIP Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector-game
+  namespace: otel-collector
+  annotations:
+    metallb.universe.tf/loadBalancerIPs: 192.168.1.223
+spec:
+  type: LoadBalancer
+  loadBalancerSourceRanges:
+  - 192.168.1.0/24
+  selector:
+    app.kubernetes.io/instance: otel-collector
+    app.kubernetes.io/name: opentelemetry-collector
+    component: standalone-collector
+  ports:
+  - name: otlp-http-game
+    port: 4319
+    protocol: TCP
+    targetPort: otlp-http-game
+    appProtocol: http
