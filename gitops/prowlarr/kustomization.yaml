@@ -11,7 +11,8 @@ resources:
 - ./flaresolverr-service.yaml
 - ./flaresolverr-networkpolicy.yaml
 
-# FlareSolverr start-up wrapper: one Cloudflare challenge (one Chrome) at a time.
+# FlareSolverr start-up wrapper: one Cloudflare challenge (one Chrome) at a time, and no
+# login form data or cookies in its log.
 # The name hash changes with the script, so an edit restarts FlareSolverr.
 configMapGenerator:
 - name: flaresolverr-one-at-a-time
