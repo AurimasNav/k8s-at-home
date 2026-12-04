@@ -28,13 +28,14 @@ grafana:
     dashboards:
       min_refresh_interval: 1m
   # Grafana's own database (SQLite in /var/lib/grafana) on a volume (grafana-pvc.yaml): service
-  # accounts and their tokens (such as the read-only one for the game, README "Game telemetry"),
+  # accounts and their tokens (such as the read-only one for the game, grafana-game-reader.yaml),
   # users and preferences. It was an emptyDir, so every restart (image bump, reboot) dropped them.
   # Dashboards and data sources still come from git. Not backed up (no K8up Schedule in this
-  # namespace): losing it means signing in again and re-creating the service accounts.
+  # namespace): losing it means signing in again, and deleting the Secret grafana-game-reader so
+  # the game's service account and token are made again (grafana-game-reader.yaml).
   # The admin password is now set only when the database is created: after changing
   # GRAFANA_ADMIN_PASSWORD in Doppler, run `grafana cli admin reset-admin-password` in the pod too,
-  # or the sidecars' reloads (which log in with it) fail.
+  # or the sidecars' reloads and the game token's generator (which log in with it) fail.
   persistence:
     enabled: true
     type: pvc

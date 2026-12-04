@@ -1,0 +1,89 @@
+# Read-only Grafana access for the game on the designer's PC (README "Game telemetry"): the
+# Grafana service account game-project-reader (role Viewer) and one token for it, made by the
+# cluster, with the token in Doppler as GAME_GRAFANA_TOKEN (k8s-at-home/prod).
+#
+# - Grafana (External Secrets generator): finds the service account by name, or creates it with
+#   role Viewer, then creates a token. It signs in as Grafana's admin (Secret grafana-admin,
+#   externalsecret.yaml) on the in-cluster Service. An account that already exists keeps its
+#   role: if it was made by hand, check that it is Viewer.
+# - ExternalSecret grafana-game-reader: runs the generator once (refreshPolicy CreatedOnce) and
+#   keeps the token in the Secret grafana-game-reader (keys token and login). Argo CD syncs and
+#   restarts of Grafana or External Secrets do not make another one. Grafana's database is on a
+#   volume (grafana-pvc.yaml), so Grafana keeps accepting the token.
+# - PushSecret grafana-game-reader: writes that token to Doppler GAME_GRAFANA_TOKEN, and again
+#   every hour (a value changed by hand in Doppler is put back). This needs the store's Doppler
+#   token to be read/write: it is the "k3s" service token (iac/README.md).
+#
+# New token (on purpose, or when Grafana answers 401, e.g. after its database was lost): delete
+# the Secret grafana-game-reader (Argo CD UI or kubectl). External Secrets makes a new token right
+# away and deletes the old one in Grafana 2 minutes later; Doppler has the new value within the
+# hour. Deleting this ExternalSecret deletes the token in Grafana, not the service account.
+#
+# No sync waves: the PushSecret retries until the Secret exists, and a wave would make the whole
+# monitoring sync wait for Grafana. Defaults (generatorRef apiVersion, target policies, the
+# PushSecret's policies, refreshInterval and conversionStrategy) are written out: this app syncs
+# with ServerSideApply, so Argo CD compares with the live object, where the API server has filled
+# them in (otherwise: OutOfSync).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Grafana
+metadata:
+  name: game-project-reader
+  namespace: victoriametrics
+spec:
+  url: http://victoria-metrics-k8s-stack-grafana.victoriametrics.svc
+  auth:
+    basic:
+      username: admin
+      password:
+        name: grafana-admin
+        key: admin-password
+  serviceAccount:
+    name: game-project-reader
+    role: Viewer
+    # no secondsToLive: the token does not expire
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: grafana-game-reader
+  namespace: victoriametrics
+spec:
+  # Once per ExternalSecret; again only if the Secret is deleted or its data changed.
+  refreshPolicy: CreatedOnce
+  target:
+    name: grafana-game-reader
+    # the Secret goes with this ExternalSecret (and the generator then deletes the token)
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  dataFrom:
+  - sourceRef:
+      generatorRef:
+        apiVersion: generators.external-secrets.io/v1alpha1
+        kind: Grafana
+        name: game-project-reader
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: grafana-game-reader
+  namespace: victoriametrics
+spec:
+  refreshInterval: "3600s"
+  # Replace: Doppler always gets the cluster's token. (IfNotExists can't be used with Doppler,
+  # whose provider has no existence check.)
+  updatePolicy: Replace
+  # None: deleting this PushSecret leaves GAME_GRAFANA_TOKEN in Doppler. Delete would also remove
+  # it there while a rotation briefly deletes the Secret.
+  deletionPolicy: None
+  secretStoreRefs:
+  - name: doppler-secret-store
+    kind: ClusterSecretStore
+  selector:
+    secret:
+      name: grafana-game-reader
+  data:
+  - conversionStrategy: None
+    match:
+      secretKey: token
+      remoteRef:
+        remoteKey: GAME_GRAFANA_TOKEN

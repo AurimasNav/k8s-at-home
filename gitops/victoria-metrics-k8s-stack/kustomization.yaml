@@ -15,6 +15,7 @@ resources:
 - ./dashboard-siuksliaveze.yaml
 - ./dashboard-game-project.yaml
 - ./grafana-pvc.yaml
+- ./grafana-game-reader.yaml
 - ./node-pressure.yaml
 - ./siuksliaveze.yaml
 - ./httproute.yaml
