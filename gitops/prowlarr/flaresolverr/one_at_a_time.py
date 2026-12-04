@@ -142,8 +142,11 @@ def _request_values(fields):
         if key in SHOWN:
             continue
         if key == "postData" and isinstance(value, str):
-            # as FlareSolverr splits it; a part without "=" is hidden whole
-            values += [pair.split("=", 1)[-1] for pair in value.lstrip("?").split("&")]
+            # as FlareSolverr splits it; a part without "=", or whose name isn't a plain field name
+            # (JSON-like data), is hidden whole, name included
+            for pair in value.lstrip("?").split("&"):
+                name, sep, val = pair.partition("=")
+                values += [val] if sep and re.fullmatch(r"[\w.%\[\]-]+", name) else [pair, name, val]
         elif key == "cookies" and isinstance(value, list):
             values += [c.get("value") if isinstance(c, dict) else c for c in value]
         else:
@@ -157,10 +160,13 @@ def _forms(value):
     raw = str(value)
     text = urllib.parse.unquote(raw)
     forms = {raw, text, urllib.parse.unquote_plus(raw), urllib.parse.quote(text), urllib.parse.quote(text, safe=""),
-             urllib.parse.quote_plus(text), html.escape(urllib.parse.quote(text.replace('"', "&quot;")))}
-    for form in list(forms):
-        escaped = form.replace("\\", "\\\\")
-        forms |= {escaped.replace("'", "\\'"), escaped.replace('"', '\\"'), repr(form)[1:-1], json.dumps(form)[1:-1]}
+             urllib.parse.quote_plus(text), html.escape(urllib.parse.quote(text.replace('"', "&quot;"))),
+             # as a page echoes it (Chrome's page_source escapes & < > and, in attributes, ")
+             html.escape(text), html.escape(text, quote=False), html.escape(text, quote=False).replace('"', "&quot;")}
+    for _ in range(2):  # escaped once, or twice (an error text inside the logged answer)
+        for form in list(forms):
+            escaped = form.replace("\\", "\\\\")
+            forms |= {escaped.replace("'", "\\'"), escaped.replace('"', '\\"'), repr(form)[1:-1], json.dumps(form)[1:-1]}
     return forms - {""}
 
 
