@@ -1,0 +1,16 @@
+# Grafana's database (values.yaml grafana.persistence): service accounts, users, preferences.
+# Defaults (volumeMode) are written out: this app syncs with ServerSideApply, so Argo CD compares
+# with the live object, where the API server has filled them in (otherwise: OutOfSync).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grafana-data
+  namespace: victoriametrics
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: local-path
+  volumeMode: Filesystem
+  resources:
+    requests:
+      storage: 1Gi
