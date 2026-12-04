@@ -13,6 +13,8 @@ resources:
 - ./dashboard-backups.yaml
 - ./dashboard-pods.yaml
 - ./dashboard-siuksliaveze.yaml
+- ./dashboard-game-project.yaml
+- ./grafana-pvc.yaml
 - ./node-pressure.yaml
 - ./siuksliaveze.yaml
 - ./httproute.yaml
