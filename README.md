@@ -17,6 +17,7 @@
   - [Blocky / Unbound (LAN DNS)](#blocky--unbound-lan-dns)
   - [Router web UI certificate (gw.sync.lt)](#router-web-ui-certificate-gwsynclt)
   - [Šiukšliavežė data refresh](#šiukšliavežė-data-refresh)
+  - [Game telemetry (game-project)](#game-telemetry-game-project)
   - [Alternative UI for qBittorrent | Mobile friendly iQbit](#alternative-ui-for-qbittorrent--mobile-friendly-iqbit)
 
 
@@ -378,6 +379,19 @@
 - CronJob `site-copies` runs daily at 03:00 UTC (`snapshot --copies`). CronJob `address-register` runs on the 1st of the month at 01:00 UTC (`snapshot --register`, 3 tries an hour apart). When `pipeline/data` changed, each opens a PR from its bot branch (`data/site-copies`, `data/address-register`) and merges it once the `check` and `build` checks pass.
 - Doppler `SIUKSLIAVEZE_GITHUB_TOKEN`: a fine-grained personal access token for that one repository only, with Contents: read and write, Pull requests: read and write, and Metadata: read.
 - A failed run (snapshot, checks or merge) fails its Job, so `KubeJobFailed` fires; its PR stays open. Read the log (`kubectl -n siuksliaveze-snapshot logs job/<name>`), then delete the Job to clear the alert. Run one now: `kubectl -n siuksliaveze-snapshot create job --from=cronjob/site-copies copies-now`.
+
+## Game telemetry (game-project)
+
+- The game on the designer's PC sends OpenTelemetry logs and metrics to `gitops/otel-collector` from the home network only: `http://192.168.1.223:4319/v1/logs` and `/v1/metrics` (OTLP/HTTP, protobuf or JSON), with the header `Authorization: Bearer <GAME_OTLP_TOKEN>`. Without it the collector answers 401. The IP is a MetalLB one (`gitops/otel-collector/service-game.yaml`): the router forwards no port to it, no DNS record names it, and it accepts only `192.168.1.0/24`. The apps in the cluster keep sending to 4317/4318 without a token.
+- Doppler `GAME_OTLP_TOKEN`: random (`openssl rand -hex 32`); the same value goes into the game's settings on the PC, nowhere else. Create it before the collector change syncs: the collector needs it to start (the old pod keeps running until then). A new value restarts the collector within about 30 min (Reloader).
+- Plain HTTP: the token crosses the home network unencrypted, so a device on the LAN that can capture the PC's traffic could read it and then write game data (only ever as `service.name=game-project`) into Loki and VictoriaMetrics. TLS would need a certificate for a LAN-only name, as for `gw.sync.lt` (router-cert), that name in Blocky, and the certificate in the collector.
+- Everything the game sends is `service.name=game-project` (the collector sets it): Loki label `service_name="game-project"`; metrics get the label `service_name="game-project"` and `instance` = the game's `service.instance.id`. Traces are not accepted (`/v1/traces` answers 404).
+- Grafana dashboard "Game project / Playtest" (`dashboard-game-project.yaml`, uid `game-project`) expects:
+  - logs: one record per event with the attribute `event.name` (`kill`, `hurt`, `death`, `level_up`, `loot`, `skill`, `place`); Loki shows it as `event_name`.
+  - metrics: cumulative counters `game.kills`, `game.experience`, `game.damage.dealt`, `game.damage.taken`, and a histogram `game.frame.time` in `ms` (VictoriaMetrics: `game_kills_total` ... `game_frame_time_milliseconds_bucket`).
+  - `service.instance.id`: one value per run of the game (the dashboard's Session picker); a start time like `20261204-201500` sorts newest first.
+- Reading the data back from the PC: a Grafana service account with the Viewer role. In Grafana: Administration → Users and access → Service accounts → Add service account (`game-project-reader`, role Viewer) → Add service account token, and copy it (shown once). On the PC set the user environment variables `GAME_GRAFANA_URL=https://grafana.sync.lt` and `GAME_GRAFANA_TOKEN=<that value>`. Grafana's database is on a volume (`grafana-pvc.yaml`), so the service account survives restarts.
+- With it: `GET $GAME_GRAFANA_URL/api/datasources/proxy/uid/P8E80F9AEF21F6940/loki/api/v1/query_range?query={service_name="game-project"}` (Loki), `.../proxy/uid/VictoriaMetrics/api/v1/query?query=...` (VictoriaMetrics), or `POST /api/ds/query`, each with `Authorization: Bearer $GAME_GRAFANA_TOKEN`.
 
 ## Alternative UI for qBittorrent | [Mobile friendly iQbit](https://github.com/ntoporcov/iQbit)
 
