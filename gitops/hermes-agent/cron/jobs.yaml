@@ -35,7 +35,7 @@ jobs:
       - If it starts with KLAIDA, report the error in 1-2 lines and say nothing was merged.
       Otherwise write a short English summary (max ~15 lines), no tables:
       1. First line: one status emoji and a headline, e.g. "✅ Renovate: 3 merged, all rolled out" or "⚠️ Renovate: 2 merged, 1 rollout failed".
-      2. One bullet per PR: ✅ merged and rolled out / 📦 merged, nothing to deploy / ⏳ waiting for checks / 🔁 rebase requested / ✋ held for a human / ❌ failed. Give the PR number linked as https://github.com/AurimasNav/k8s-at-home/pull/<n>, the package and the version change, and the affected app. Add image changes or the HA version only when the output has them.
+      2. One bullet per PR: ✅ merged and rolled out / 📦 merged, nothing to deploy / ⏳ waiting for checks / 🔁 rebase requested / ✋ held for a human / ⏭️ skipped (a "RESULT: SKIPPED" line: the PR was closed, merged elsewhere or updated during the run; not a failure, give the script's reason) / ❌ failed. Give the PR number linked as https://github.com/AurimasNav/k8s-at-home/pull/<n>, the package and the version change, and the affected app. Add image changes or the HA version only when the output has them.
       3. If a rollout failed or something errored, say which app and what the script reported, and that the remaining PRs were left unmerged. Never claim a rollout succeeded unless the output says OK.
       4. Last line: cluster health from the "Cluster after run" section (apps not Synced/Healthy, pods not running), or "cluster healthy".
       For held PRs, say in a few words why (major update, vendored code not updated, would restart Hermes, failing checks), so the user knows what to do.
