@@ -1,14 +1,16 @@
 # Lets this service account delete failed Jobs in siuksliaveze-snapshot, and nothing else.
 # Permanent (Aurimas, 2026-12-05): a failed site-copies or address-register Job keeps
-# KubeJobFailed firing, and its Failed pod stops the daily Renovate auto-merge's rollout check,
-# until the Job is deleted (gitops/siuksliaveze-snapshot/kustomization.yaml: "After a failure:
+# KubeJobFailed firing, and its Failed pod fails the daily Renovate auto-merge's rollout check
+# for PRs that touch this namespace, until the Job is deleted
+# (gitops/siuksliaveze-snapshot/kustomization.yaml: "After a failure:
 # read the job's log, then delete the failed Job").
 #
 # RBAC can't say "only failed Jobs", so the admission policy below denies this service account's
 # Job deletes unless the Job has finished with condition Failed=True. A running, succeeded or
 # still-retrying Job can't be deleted. No create, patch, update or deletecollection, and no
-# access to the CronJobs. Deleting a Job also removes its pods: kubectl's default background
-# propagation hands them to the garbage collector, which deletes them under its own account.
+# write access to pods or CronJobs. Deletes must use Background (kubectl's default) or Foreground
+# propagation: batch/v1's API default is Orphan, which would leave the Job's pods behind, and this
+# account can't delete pods. The garbage collector deletes them under its own account.
 # Other users and Kubernetes' own controllers (CronJob history limits, TTL) are not matched.
 # Lives here, not in gitops/siuksliaveze-snapshot, because that app's namespace transformer
 # would namespace the cluster-scoped policy objects. The policy syncs one wave before the Role.
@@ -33,6 +35,9 @@ spec:
   - expression: >-
       oldObject.status.?conditions.orValue([]).exists(c, c.type == 'Failed' && c.status == 'True')
     message: Only a Job that has failed (condition Failed=True) can be deleted.
+  - expression: >-
+      request.?options.?propagationPolicy.orValue('') in ['Background', 'Foreground']
+    message: Delete with propagationPolicy Background (kubectl's default) or Foreground, so the Job's pods are deleted too.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
