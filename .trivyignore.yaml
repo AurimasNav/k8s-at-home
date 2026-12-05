@@ -29,3 +29,6 @@ misconfigurations:
   - id: KSV-0109
     paths: [gitops/hermes-agent/ha-mcp-setup.yaml]
     statement: the script reads the token from env (HA_ADMIN_TOKEN). The word TOKEN in code is not a secret.
+  - id: KSV-0048
+    paths: [gitops/hermes-agent/siuksliaveze-failed-jobs.yaml]
+    statement: delete on Jobs in one namespace only; the admission policy in the same file limits it to Jobs that have failed.

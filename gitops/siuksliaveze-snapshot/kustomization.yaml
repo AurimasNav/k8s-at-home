@@ -25,7 +25,8 @@ kind: Kustomization
 # - networkpolicy.yaml: no ingress; egress DNS and HTTPS only.
 #
 # Run one by hand: kubectl -n siuksliaveze-snapshot create job --from=cronjob/site-copies copies-now
-# After a failure: read the job's log, then delete the failed Job to clear KubeJobFailed.
+# After a failure: read the job's log, then delete the failed Job to clear KubeJobFailed. Hermes
+# may delete failed Jobs here (gitops/hermes-agent/siuksliaveze-failed-jobs.yaml).
 namespace: siuksliaveze-snapshot
 
 resources:
