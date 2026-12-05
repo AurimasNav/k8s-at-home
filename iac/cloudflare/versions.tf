@@ -6,7 +6,7 @@ terraform {
   required_providers {
     cloudflare = {
       source  = "cloudflare/cloudflare"
-      version = "5.29.0"
+      version = "5.30.0"
     }
     doppler = {
       source  = "DopplerHQ/doppler"
