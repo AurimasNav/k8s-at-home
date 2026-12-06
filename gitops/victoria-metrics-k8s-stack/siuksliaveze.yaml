@@ -145,6 +145,10 @@ spec:
     # November 2026), so it is watched the same way. Packaging and glass (2026: April to December)
     # and green waste (December only) are left out: their gap over winter is normal and nobody
     # could act on it.
+    # zarasai: Zarasų rajono savivaldybė publishes packaging and glass, and food waste (Zarasai and
+    # Dusetos, a scan a year, last pickups on 10-11 December), one year at a time. Next year's food
+    # waste scan, once transcribed, continues the places it names again, so the food waste dates
+    # run into next year; this fires a week before the last one if it isn't.
     - alert: ScheduleDataRunsOut
       expr: |-
         last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"mazeikiai|telsiai|plunge"}[30m]) - time() < 7 * 86400
@@ -197,7 +201,7 @@ spec:
           or
         last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="packaging"}[30m]) - time() < 7 * 86400
           or
-        last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind=~"packaging|glass"}[30m]) - time() < 7 * 86400
+        last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind=~"packaging|glass|food"}[30m]) - time() < 7 * 86400
           or
         last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind=~"household|food"}[30m]) - time() < 7 * 86400
       for: 1h
