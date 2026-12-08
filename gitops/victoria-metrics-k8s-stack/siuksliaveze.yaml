@@ -136,23 +136,25 @@ spec:
     # isn't read, the build stays green while the reminders stop after the last date. The rule
     # watches the first pickup after it, siuksliaveze_data_next_due_timestamp_seconds: each
     # schedule's last date plus the shorter of its last two intervals, the earliest after the waste
-    # type's last date (the type's last date when no schedule has an interval). So it fires a week
-    # (or 2 days) before someone would miss a pickup, not before the last date: a provider that
-    # collects once a month in winter and posts next year's files in mid-December no longer fires
-    # weeks ahead with nothing to do (Molėtų r. mixed waste and Šilalės r. packaging did from 7 and
-    # 8 December 2026; their first pickups after the data are due on 29 December). The next pickup
-    # is never before the last date, so this fires no earlier than the rule on
+    # type's last date. A schedule whose estimate falls inside the data counts as due the day after
+    # the type's last date, one two intervals behind it has stopped, and with no schedule left to
+    # count the series is the type's last date. So it fires a week (or 2 days) before someone
+    # would miss a pickup, not before the last date: a provider that collects once a month in
+    # winter and posts next year's files in mid-December no longer fires weeks ahead with nothing
+    # to do (Molėtų r. mixed waste and Šilalės r. packaging did from 7 and 8 December 2026; their
+    # first pickups after the data are due on 29 December). The next pickup is never before the
+    # last date, so this fires no earlier than the rule on
     # siuksliaveze_data_last_date_timestamp_seconds did. Which sources and waste types are watched,
     # and with how much notice, is explained per source in docs/monitoring.md of the app
-    # repository; this expression is the same with the job filter. [30m] keeps it firing through
-    # two missed scrapes in a row.
+    # repository; this expression is the same there except the window ([45m], for a 15-minute
+    # scrape). [30m] keeps it firing through two missed scrapes in a row.
     # kaisiadorys: SĮ Kaišiadorių paslaugos publishes one year at a time. Mixed waste runs all year
     # (the 2026 data has dates in every month), so a missing next-year mixed waste schedule a week
-    # before its first pickup after the data (1 January 2027) needs a look. Food waste is collected all year too, and
-    # its dates come from the operator's PDF a few months at a time (to 18 February 2027 in
-    # November 2026), so it is watched the same way. Packaging and glass (2026: April to December)
-    # and green waste (December only) are left out: their gap over winter is normal and nobody
-    # could act on it.
+    # before its first pickup after the data (1 January 2027) needs a look. Food waste is
+    # collected all year too, and its dates come from the operator's PDF a few months at a time
+    # (to 18 February 2027 in November 2026), so it is watched the same way. Packaging and glass
+    # (2026: April to December) and green waste (December only) are left out: their gap over
+    # winter is normal and nobody could act on it.
     - alert: ScheduleDataRunsOut
       expr: |-
         last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source=~"mazeikiai|telsiai|plunge"}[30m]) - time() < 7 * 86400
