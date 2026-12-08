@@ -488,7 +488,7 @@ data:
           "type": "stat",
           "id": 7,
           "title": "Alerts",
-          "description": "Šiukšliavežė alerts firing now (they go to the Telegram Alerts topic). Their history is in the timeline at the bottom.",
+          "description": "Šiukšliavežė alerts firing now (they go to the app development topic in Telegram). Their history is in the timeline at the bottom.",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"

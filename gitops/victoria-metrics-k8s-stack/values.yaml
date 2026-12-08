@@ -239,7 +239,8 @@ vmagent:
         memory: 500Mi
 
 # Alerts go to the "Alerts" Telegram topic through the Hermes bot (token and chat from
-# Doppler, externalsecret-alertmanager.yaml). Watchdog and info-level alerts stay silent.
+# Doppler, externalsecret-alertmanager.yaml); Šiukšliavežė alerts go to the app development
+# topic (routes below). Watchdog and info-level alerts stay silent.
 # Each alert links its `dashboard` annotation. A Grafana link (external.grafana.host; keep the
 # template's `match` in step) gets the alert's time range: 1 h before it started until now, or
 # until 30 min after it resolved. Any other link (GitHub, a status page) is used as it is, since
@@ -264,6 +265,17 @@ alertmanager:
       - receiver: blackhole
         matchers:
         - 'severity!~"warning|critical"'
+      # Šiukšliavežė (atliekų surinkimo grafikas) has its own topic: its rules, its scrape, and the
+      # site copies and address register jobs in siuksliaveze-snapshot.
+      - receiver: telegram-siuksliaveze
+        matchers:
+        - 'alertgroup="siuksliaveze-data"'
+      - receiver: telegram-siuksliaveze
+        matchers:
+        - 'job="siuksliaveze-data"'
+      - receiver: telegram-siuksliaveze
+        matchers:
+        - 'namespace="siuksliaveze-snapshot"'
     inhibit_rules:
     - source_matchers:
       - 'severity="critical"'
@@ -274,7 +286,8 @@ alertmanager:
     - name: blackhole
     - name: telegram
       telegram_configs:
-      - bot_token_file: /etc/vm/secrets/alertmanager-telegram/bot-token
+      - &telegram
+        bot_token_file: /etc/vm/secrets/alertmanager-telegram/bot-token
         chat_id_file: /etc/vm/secrets/alertmanager-telegram/chat-id
         message_thread_id: 2518 # "Alerts" topic
         send_resolved: true
@@ -284,3 +297,8 @@ alertmanager:
           {{ with $a.Annotations.summary }}{{ . | html }}{{ else }}{{ with $a.Annotations.description }}{{ . | html }}{{ end }}{{ end }}
           {{ with $a.Annotations.dashboard }}{{ if match `^https://grafana\.sync\.lt/` . }}<a href="{{ . }}&amp;from={{ ($a.StartsAt.Add -3600000000000).UnixMilli }}&amp;to={{ if eq $a.Status "firing" }}now{{ else }}{{ ($a.EndsAt.Add 1800000000000).UnixMilli }}{{ end }}">📊 Dashboard</a>{{ else }}<a href="{{ . }}">🔗 Details</a>{{ end }}{{ else }}{{ if and $a.GeneratorURL (lt (len $a.GeneratorURL) 500) }}<a href="{{ $a.GeneratorURL }}">🔎 Query</a>{{ end }}{{ end }}
           {{ end }}{{ end }}{{ if gt (len .Alerts) 5 }}… {{ len .Alerts }} alerts in this group, the first 5 are shown{{ end }}
+    # The same message as above, in the app development topic.
+    - name: telegram-siuksliaveze
+      telegram_configs:
+      - <<: *telegram
+        message_thread_id: 4050 # "app development" topic (Šiukšliavežė work)
