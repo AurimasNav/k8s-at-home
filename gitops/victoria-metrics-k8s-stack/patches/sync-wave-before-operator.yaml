@@ -1,0 +1,14 @@
+# The operator starts in wave -1 (sync-wave-operator.yaml). Before it starts, it checks that every
+# CRD it watches exists and that its ServiceAccount may watch and list it: operator v0.76.0 stopped
+# with "VMEstimator is missing at Kubernetes CRDs", and with that CRD alone with "operator doesn't
+# have access RBAC access to controller: VMEstimator". Argo CD waits for wave -1 to be healthy before
+# it applies wave 0, so a chart update that adds a CRD deadlocked while the CRDs and the operator's
+# RBAC were in wave 0. kustomization.yaml applies this patch to every CRD and to the operator's
+# ServiceAccount, ClusterRole, ClusterRoleBinding, Role and RoleBinding; the targets pick the
+# objects, so the kind and name below are only placeholders.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: placeholder
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
