@@ -1,0 +1,163 @@
+# Roborock Saros 10R (living room): dust bag reminder.
+#
+# The auto-empty dock has no bag-full sensor. With a full bag it still runs its
+# emptying cycle and reports no error, the dust stays in the robot's bin and
+# gets packed tighter on every run. The Roborock integration exposes no bag
+# counter either, so this counts emptyings itself:
+#   - switch.living_room_saros_10r_dock_dust_emptying is on while the dock
+#     empties the robot (state emptying_the_bin, ~25-30 s). Every off -> on is
+#     one emptying; the dock empties once after every run here (6 runs and
+#     6 emptyings, 30 Nov - 9 Dec 2026).
+#   - counter.saros_10r_dust_bag_emptyings: emptyings since the bag was
+#     replaced (restored across restarts).
+#   - Reminder (Aurimas's phone) at 25 emptyings, then every 5 more until the
+#     bag is marked replaced. At ~3.5 runs a week, 25 is about 7 weeks.
+#     Starting value, Aurimas's call (2026-12-09): tune it after the first
+#     bag checks ("Replaced" reports how many emptyings the old bag took).
+#   - "Replaced" (notification button, or input_button in the UI) resets the
+#     count and sets the replaced date; "Not full yet" just dismisses, the next
+#     reminder comes 5 emptyings later.
+#
+# input_datetime has no `initial:` on purpose: with no restored state it
+# starts at today's date (the day this was deployed, right after a bag change),
+# and `initial:` would override the restored date on every restart.
+
+counter:
+  saros_10r_dust_bag_emptyings:
+    name: Saros 10R dust bag emptyings
+    icon: mdi:delete-variant
+    initial: 0
+    step: 1
+    minimum: 0
+    restore: true
+
+input_datetime:
+  saros_10r_dust_bag_replaced:
+    name: Saros 10R dust bag replaced
+    icon: mdi:calendar-check
+    has_date: true
+    has_time: false
+
+input_button:
+  saros_10r_dust_bag_replaced:
+    name: Saros 10R dust bag replaced
+    icon: mdi:delete-restore
+
+automation:
+- id: saros_10r_dust_bag_count_emptying
+  alias: Robot vacuum - count dock emptying
+  triggers:
+  # from off only: a reconnect (unavailable -> on) is not a new emptying.
+  - trigger: state
+    entity_id: switch.living_room_saros_10r_dock_dust_emptying
+    from: "off"
+    to: "on"
+  actions:
+  - action: counter.increment
+    target:
+      entity_id: counter.saros_10r_dust_bag_emptyings
+  mode: queued
+
+- id: saros_10r_dust_bag_reminder
+  alias: Robot vacuum - dust bag check reminder
+  triggers:
+  - trigger: state
+    entity_id: counter.saros_10r_dust_bag_emptyings
+  variables:
+    first_reminder: 25
+    repeat_every: 5
+  conditions:
+  # Only a real increment (not a restore after restart or a reset) at 25,
+  # 30, 35, ...
+  - condition: template
+    value_template: >-
+      {% set old = trigger.from_state.state if trigger.from_state else 'unknown' %}
+      {% set new = trigger.to_state.state if trigger.to_state else 'unknown' %}
+      {{ old | is_number and new | is_number
+         and new | int > old | int
+         and new | int >= first_reminder
+         and (new | int - first_reminder) % repeat_every == 0 }}
+  actions:
+  - variables:
+      count: "{{ trigger.to_state.state | int }}"
+      replaced: "{{ states('input_datetime.saros_10r_dust_bag_replaced') }}"
+      days: >-
+        {% set d = as_datetime(replaced, none) %}
+        {{ (now().date() - d.date()).days if d else 'unknown' }}
+  - action: notify.mobile_app_xiaomi
+    data:
+      title: Robot vacuum dust bag
+      message: >-
+        The dock has emptied the robot {{ count }} times since the dust bag
+        was replaced on {{ replaced }} ({{ days }} days ago). Check the bag in
+        the dock and replace it if it's full: the dock can't tell, and a full
+        bag leaves dust packed in the robot.
+      data:
+        tag: saros-dust-bag
+        actions:
+        - action: SAROS_DUST_BAG_REPLACED
+          title: Replaced
+        - action: SAROS_DUST_BAG_OK
+          title: Not full yet
+  mode: single
+
+- id: saros_10r_dust_bag_replaced
+  alias: Robot vacuum - dust bag replaced
+  triggers:
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: SAROS_DUST_BAG_REPLACED
+  - trigger: state
+    entity_id: input_button.saros_10r_dust_bag_replaced
+  conditions:
+  # A restart restores the button from 'unknown'/'unavailable'; only a real
+  # press (new timestamp) counts.
+  - condition: template
+    value_template: >-
+      {{ trigger.platform == 'event'
+         or (trigger.from_state is not none
+             and trigger.from_state.state not in ['unavailable']
+             and trigger.to_state.state not in ['unknown', 'unavailable']) }}
+  actions:
+  - variables:
+      count: "{{ states('counter.saros_10r_dust_bag_emptyings') }}"
+      previous: "{{ states('input_datetime.saros_10r_dust_bag_replaced') }}"
+      lasted: >-
+        {% set d = as_datetime(previous, none) %}
+        {{ (now().date() - d.date()).days if d else 'unknown' }}
+  - action: counter.reset
+    target:
+      entity_id: counter.saros_10r_dust_bag_emptyings
+  - action: input_datetime.set_datetime
+    target:
+      entity_id: input_datetime.saros_10r_dust_bag_replaced
+    data:
+      date: "{{ now().date().isoformat() }}"
+  - action: notify.mobile_app_xiaomi
+    data:
+      message: clear_notification
+      data:
+        tag: saros-dust-bag
+  - action: notify.mobile_app_xiaomi
+    data:
+      title: Robot vacuum dust bag replaced
+      message: >-
+        Logged. The old bag took {{ count }} emptyings over {{ lasted }} days.
+        Counting again from 0; next check after 25 emptyings.
+  mode: single
+
+- id: saros_10r_dust_bag_not_full
+  alias: Robot vacuum - dust bag not full yet
+  triggers:
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: SAROS_DUST_BAG_OK
+  actions:
+  - action: notify.mobile_app_xiaomi
+    data:
+      message: clear_notification
+      data:
+        tag: saros-dust-bag
+  mode: single

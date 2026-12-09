@@ -97,6 +97,7 @@ configuration:
         lg_tv: !include package_lg_tv.yaml
         printer: !include package_printer.yaml
         energy_price: !include package_energy_price.yaml
+        robot_vacuum: !include package_robot_vacuum.yaml
 # Our image: the official Home Assistant image plus every custom integration
 # (bambu_lab, bhyve, byd_vehicle, eso, hikvision_bridge, mammotion, petkit) and
 # their Python packages, built in the private repo AurimasNav/home-assistant-image.
@@ -187,6 +188,9 @@ additionalVolumes:
   - name: energy-price-package
     configMap:
       name: ha-energy-price-package
+  - name: robot-vacuum-package
+    configMap:
+      name: ha-robot-vacuum-package
   - name: energy-dashboard
     configMap:
       name: ha-energy-dashboard
@@ -244,6 +248,9 @@ additionalMounts:
   - name: energy-price-package
     mountPath: /config/package_energy_price.yaml
     subPath: energy_price.yaml
+  - name: robot-vacuum-package
+    mountPath: /config/package_robot_vacuum.yaml
+    subPath: robot_vacuum.yaml
   - name: energy-dashboard
     mountPath: /config/dashboard_energy.yaml
     subPath: energy.yaml

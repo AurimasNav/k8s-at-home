@@ -76,6 +76,10 @@ configMapGenerator:
 - name: ha-energy-price-package
   files:
   - packages/energy_price.yaml
+# package: Roborock Saros 10R dust bag reminder (counter/input_datetime/input_button helpers)
+- name: ha-robot-vacuum-package
+  files:
+  - packages/robot_vacuum.yaml
 - name: ha-energy-dashboard
   files:
   - dashboards/energy.yaml
