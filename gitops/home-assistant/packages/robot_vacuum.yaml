@@ -64,7 +64,8 @@ automation:
   - trigger: state
     entity_id: counter.saros_10r_dust_bag_emptyings
   variables:
-    first_reminder: 25
+    # The one place to tune the threshold (the "Replaced" reply reuses it).
+    first_reminder: &first_reminder 25
     repeat_every: 5
   conditions:
   # Only a real increment (not a restore after restart or a reset) at 25,
@@ -108,8 +109,11 @@ automation:
     event_type: mobile_app_notification_action
     event_data:
       action: SAROS_DUST_BAG_REPLACED
+  # to: ~ = state changes only; without it a rename in the UI (attribute
+  # change) counts as a press.
   - trigger: state
     entity_id: input_button.saros_10r_dust_bag_replaced
+    to: ~
   conditions:
   # A restart restores the button from 'unknown'/'unavailable'; only a real
   # press (new timestamp) counts.
@@ -121,6 +125,7 @@ automation:
              and trigger.to_state.state not in ['unknown', 'unavailable']) }}
   actions:
   - variables:
+      first_reminder: *first_reminder
       count: "{{ states('counter.saros_10r_dust_bag_emptyings') }}"
       previous: "{{ states('input_datetime.saros_10r_dust_bag_replaced') }}"
       lasted: >-
@@ -144,7 +149,7 @@ automation:
       title: Robot vacuum dust bag replaced
       message: >-
         Logged. The old bag took {{ count }} emptyings over {{ lasted }} days.
-        Counting again from 0; next check after 25 emptyings.
+        Counting again from 0; next check after {{ first_reminder }} emptyings.
   mode: single
 
 - id: saros_10r_dust_bag_not_full

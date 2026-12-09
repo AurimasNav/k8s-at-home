@@ -108,8 +108,11 @@ automation:
     event_type: mobile_app_notification_action
     event_data:
       action: WATER_SOFTENER_SALT_REFILLED
+  # to: ~ = state changes only; without it a rename in the UI (attribute
+  # change) counts as a press.
   - trigger: state
     entity_id: input_button.water_softener_salt_refilled
+    to: ~
   conditions:
   # A restart restores the button from 'unknown'/'unavailable'; only a real
   # press (new timestamp) counts.
