@@ -31,7 +31,9 @@ from pathlib import Path
 
 ROOT = Path(os.environ.get("BAMBU_STUDIO_ROOT", "/opt/data/apps/bambu-studio"))
 REPO = "bambulab/BambuStudio"
-ASSET = re.compile(r"^BambuStudio_ubu24-v.*\.AppImage$")   # Ubuntu 24.04 build; runs on the Debian 13 image
+# Ubuntu 24.04 build; runs on the Debian 13 image. Named "ubu24-v…" up to v02.09.02.62 and
+# "ubuntu24.04-v…" from v02.09.02.65.
+ASSET = re.compile(r"^BambuStudio_ubu(?:ntu)?24(?:\.04)?-v.*\.AppImage$")
 DOWNLOAD_DEADLINE = 900                                     # seconds; then give up until the next start
 HERE = Path(__file__).resolve().parent
 
