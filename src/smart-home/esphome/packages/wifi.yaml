@@ -8,3 +8,8 @@ wifi:
     password: !secret ap_password
 
 captive_portal:
+
+sensor:
+  - platform: wifi_signal
+    name: "WiFi Signal dBm"
+    update_interval: 60s
