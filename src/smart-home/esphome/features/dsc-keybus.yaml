@@ -1,0 +1,61 @@
+external_components:
+  - source: github://Dilbert66/esphome-components@33625559a1b4bd5752c9a639d7f7ae7ff722f439
+    components: [dsc_alarm_panel]
+
+# The component refuses to build without custom_services; with no write pin its services cannot reach the panel.
+api:
+  custom_services: true
+
+dsc_alarm_panel:
+  id: dsc_panel
+  dscclockpin: ${dsc_clock_pin}
+  dscreadpin: ${dsc_read_pin}
+  maxzones: ${dsc_max_zones}
+  defaultpartition: 1
+  dscdebuglevel: 0
+  trouble_fetch: false
+
+text_sensor:
+  - platform: dsc_alarm_panel
+    id_code: ss
+    name: "System Status"
+  - platform: dsc_alarm_panel
+    id_code: ps_1
+    name: "Partition 1 Status"
+  - platform: dsc_alarm_panel
+    id_code: zs
+    name: "Zone Status"
+  - platform: dsc_alarm_panel
+    id_code: tr_msg
+    name: "Trouble Message"
+  - platform: dsc_alarm_panel
+    id_code: evt
+    name: "Event"
+
+binary_sensor:
+  - platform: dsc_alarm_panel
+    id_code: rdy_1
+    name: "Partition 1 Ready"
+  - platform: dsc_alarm_panel
+    id_code: arm_1
+    name: "Partition 1 Armed"
+  - platform: dsc_alarm_panel
+    id_code: al_1
+    name: "Partition 1 Alarm"
+    device_class: safety
+  - platform: dsc_alarm_panel
+    id_code: fa_1
+    name: "Partition 1 Fire"
+    device_class: smoke
+  - platform: dsc_alarm_panel
+    id_code: tr
+    name: "Trouble"
+    device_class: problem
+  - platform: dsc_alarm_panel
+    id_code: bat
+    name: "Battery Trouble"
+    device_class: problem
+  - platform: dsc_alarm_panel
+    id_code: ac
+    name: "AC Power"
+    device_class: plug

@@ -1,0 +1,37 @@
+substitutions:
+  name: "alarm-dsc"
+  friendly_name: "DSC Alarm"
+  # GPIO17/18 only reach the header (18 also the empty camera socket), so nothing loads the 68k/20k dividers.
+  dsc_clock_pin: "17"
+  dsc_read_pin: "18"
+  dsc_max_zones: "16"
+
+packages:
+  board: !include ../boards/waveshare-esp32-s3-poe-eth.yaml
+  core: !include ../packages/core.yaml
+  dsc: !include ../features/dsc-keybus.yaml
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+# Z1-Z5 are wired on the PC1616; rename and set device_class once mapped (ADR 0007, open question 7).
+binary_sensor:
+  - platform: dsc_alarm_panel
+    id_code: z1
+    name: "Zone 1"
+  - platform: dsc_alarm_panel
+    id_code: z2
+    name: "Zone 2"
+  - platform: dsc_alarm_panel
+    id_code: z3
+    name: "Zone 3"
+  - platform: dsc_alarm_panel
+    id_code: z4
+    name: "Zone 4"
+  - platform: dsc_alarm_panel
+    id_code: z5
+    name: "Zone 5"
+  - platform: dsc_alarm_panel
+    id_code: r2
+    name: "PGM 2"
