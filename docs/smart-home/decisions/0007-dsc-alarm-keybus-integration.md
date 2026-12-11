@@ -1,6 +1,6 @@
 # 0007 — DSC alarm panel into Home Assistant over the Keybus (ESPHome)
 
-- **Status:** **Proposed** 2026-10-24
+- **Status:** **Proposed** 2026-10-24; control panel found 2026-12-11, see [Control panel](#control-panel)
 - **Scope:** Read the house's existing wired DSC PowerSeries alarm into Home Assistant: every detector
   as a sensor, plus panel status and troubles. Arming/disarming from HA is out of scope for now.
   ESPHome config, once built, lives in `src/smart-home/esphome/` — not duplicated here.
@@ -9,9 +9,9 @@
 
 ## Context
 
-- The house has a wired **DSC PowerSeries** alarm. So far only the keypad is known: a PK5500-style LCD
-  keypad ("Message Display Security Station"; the RFK5500 has the same face). The control panel itself
-  (a metal cabinet with the main board and a lead-acid backup battery) has **not been located**.
+- The house has a wired **DSC PowerSeries** alarm with a PK5500-style LCD keypad ("Message Display
+  Security Station"; the RFK5500 has the same face). The control panel, found 2026-12-11, is a
+  **PC1616**; see [Control panel](#control-panel).
 - Found 2026-10-24 while preparing the ADR 0006 hall node: the planned spot holds a **Crow Swan Quad**
   pet-immune PIR wired to the panel: 12 V (red +, white −), a relay zone and a tamper loop, both with
   end-of-line resistors. There is no mains there; the 12 V is the panel's AUX output.
@@ -21,6 +21,26 @@
   is unknown.
 - Every room with an alarm detector already has a pet-immune PIR that Home Assistant cannot see.
 
+### Control panel
+
+Read from a photo of the open cabinet, 2026-12-11:
+
+| Part | What is there |
+|---|---|
+| Panel | DSC PowerSeries **PC1616**, firmware **V4.50 EU**, PCB `UA503` rev 05. 6 zones on the board, up to 16 with PC5108 expanders or keypad zones; 2 PGM outputs |
+| Terminal strip | `AC AC` · `AUX+ AUX−` · `BELL+ BELL−` · `RED BLK YEL GRN` (Keybus) · `PGM1 PGM2` · `Z1 COM Z2 Z3 COM Z4 Z5 COM Z6` · `EGND RING TIP R-1 T-1` |
+| Wiring seen | Keybus cores: RED red, BLK **white**, YEL **orange**, GRN green. Z1–Z5 wired, Z6 free. PGM2 has one wire, apparently to the relay board; PGM1 is free |
+| Transformer | Makrai `ME.TRE-30.60116/BSV`: 230 V → 16.5 V AC, **30 VA** (1.81 A), IP00, primary fuse 250 mA T. Wired to mains inside the cabinet, not a plug-in |
+| Battery | WBDP `GS1270`, 12 V 7 Ah sealed lead-acid. Age unknown |
+| Also inside | A 1-channel 12 V relay board (Songle `SRD-12VDC-SL-C`) lying loose on the battery. Its coil side seems to hang off PGM2; its contact side carries a yellow/green pair with an in-line resistor, like a zone loop |
+| Cabinet | Steel |
+
+- DSC specifies a **16.5 V AC / 40 VA** transformer for the PC1616; this one is 30 VA. It runs the board,
+  charges the battery and feeds AUX, so do not plan on the full AUX rating ([open question 6](#open-questions)).
+- **Mains is inside the cabinet** and the transformer's primary terminals are open (IP00). Switch off the
+  breaker before working in there.
+- The photo is kept out of this public repo; it is attached to the panel's Homebox item.
+
 ## Decision
 
 | Part | Pick | Why |
@@ -28,7 +48,7 @@
 | Interface | ESPHome external component **`dsc_alarm_panel`** ([Dilbert66/esphome-components](https://github.com/Dilbert66/esphome-components), built on [taligentx/dscKeybusInterface](https://github.com/taligentx/dscKeybusInterface)) | Reads the Keybus directly: zone open/closed, partition state, troubles, events. Native ESPHome API, so it fits the rest of `src/smart-home/esphome/` |
 | MCU / network | **ESP32-C6 SuperMini on Thread** first; fall back to the same C6 on WiFi, then a classic ESP32 on WiFi | See [Thread or WiFi](#thread-or-wifi) |
 | Mode | **Read-only**: no write transistor, `dscwritepin` unset | Zone and status reads need no writes, and a node that cannot write cannot disarm the alarm |
-| Tap point | The panel's Keybus terminals once it is found; **any keypad's terminal block** until then | All keypads share the same 4-wire bus (RED, BLK, YEL, GRN) |
+| Tap point | The **panel's Keybus terminals** (`RED BLK YEL GRN` on the PC1616 strip); any keypad's terminal block also works | All keypads share the same 4-wire bus (RED, BLK, YEL, GRN) |
 | Power | Keybus RED/BLK → **Pololu D45V5F5** (12 V → 5 V) → board `5V` pin | Same converter as the ADR 0006 hall node; on the alarm's battery backup |
 | Bus inputs | YEL (clock) and GRN (data) each through a **33 kΩ / 10 kΩ divider** to a GPIO | Upstream wiring. The lines swing to the bus voltage; the divider brings ~13 V down to ~3 V |
 
@@ -89,17 +109,16 @@ then a classic ESP32.
   rooms that have one it can be the PIR half of the ADR 0006 bundle instead of a masked EKMC.
 - Detector settings now serve the alarm and the lights at once. Changing a Swan Quad's PET or PULSE
   jumper for the lights also changes the alarm.
-- The panel's AUX output (700 mA per the DSC install guide for PC1616/1832/1864) now also feeds this node
-  and the hall node. Budget it, see [Open questions](#open-questions).
+- The panel's AUX output now also feeds this node and the hall node. DSC's manuals give 700 mA or 500 mA
+  depending on the revision, and none found covers V4.50 EU, so plan on **500 mA**, shared with the
+  keypads and PGMs. Budget it, see [Open questions](#open-questions).
 - Opening detectors or keypads logs tamper troubles. If the panel reports to a monitoring company, they see them.
 - Write mode (arm/disarm from HA), if ever enabled, makes this node and HA a way to disarm the house. That
   needs API encryption, the access code only in `secrets.yaml`, and a separate decision.
 
 ## Open questions
 
-1. **Where is the panel, and which model?** Look for a metal cabinet, roughly 25–30 cm square, with a
-   lead-acid battery inside; a plug-in AC transformer in a socket nearby; or follow the keypad cable.
-   The model sets the zone count and confirms the AUX rating.
+1. **Where is the panel, and which model?** Answered 2026-12-11: a PC1616, see [Control panel](#control-panel).
 2. **Is the panel monitored?** Decides whether tamper events from this work reach anyone.
 3. **Codes.** The master code is needed to set the clock (`*6`, master code, `1`) and for any arming;
    the installer code for programming (zone bypass, zone types). Is either known?
@@ -107,14 +126,16 @@ then a classic ESP32.
    acceptance test above on the real bus.
 5. **PIR-to-HA latency.** ADR 0006's ON rule wants the PIR edge within ~2 s of a radar moving target.
    Measure detector trip → HA state change on the hall zone; widen that window if needed.
-6. **AUX budget and battery.** Sum the keypads, detectors and both ESP nodes against 700 mA (a reseller
-   rule of thumb is to stay 10 % under). Check the battery's age; sealed lead-acid alarm batteries last
-   a few years.
+6. **AUX budget and battery.** Sum the keypads, detectors, the relay board and both ESP nodes against
+   500 mA (see [Consequences](#consequences); a reseller rule of thumb is to stay 10 % under). Check the
+   GS1270's date code; sealed lead-acid alarm batteries last a few years.
 7. **Which zone is the hall PIR?** From the keypad's open-zone list while the detector is tripped, or
    from the node's log.
 8. **Antenna vs a steel cabinet.** A node inside the panel cabinet will barely reach the network. Mount
    it outside the cabinet, or use the XIAO ESP32-C6 with an external antenna (its own board profile,
    see ADR 0006).
+9. **What does the relay board switch?** PGM2 seems to drive it. Trace the yellow/green pair on its
+   contact side to a zone or a device, then mount the board instead of leaving it on the battery.
 
 ## Implementation notes
 
@@ -153,6 +174,9 @@ then a classic ESP32.
                       └── 10k ── GND
   ```
 
+- At the panel the Keybus cores are red (RED), **white (BLK)**, **orange (YEL)** and green (GRN), not the
+  terminal names' colours. Go by the terminal, not the core colour.
+
 - Write mode later (upstream circuit): NPN (2N3904, BC547) collector to GRN, emitter to GND, base through
   1 kΩ to `dscwritepin`.
 - At a PK5500: the front unclips from the wall plate with a flat screwdriver in the slot(s) on the
@@ -176,6 +200,7 @@ then a classic ESP32.
 - [esphome-components #58: maintainer uses a C3](https://github.com/Dilbert66/esphome-components/issues/58)
 - [HA forum: ESP8266 into existing alarm DSC System](https://community.home-assistant.io/t/esp8266-into-existing-alarm-dsc-system/225224?page=41)
 - [DSC PowerSeries PC1616/PC1832/PC1864 manual (manualsdir)](https://www.manualsdir.com/manuals/72556/dsc-powerseries-pc1616-powerseries-pc1864-powerseries-pc1832.html) (AUX 700 mA)
+- [DSC PC1616 installation manual (ManualsLib)](https://www.manualslib.com/manual/1112495/Dsc-Pc1616.html) (16.5 V AC / 40 VA transformer, 6–16 zones)
 - [Alarm System Store: AUX budget for PowerSeries](https://www.alarmsystemstore.com/pages/will-i-need-an-additional-power-supply-to-use-the-ptk5507)
 - [OpenThread component — ESPHome](https://esphome.io/components/openthread/)
 - [Pololu D45V5F5](https://www.pololu.com/product/5433)
