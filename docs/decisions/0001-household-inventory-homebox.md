@@ -57,7 +57,7 @@ are just where an item is. Labels carry the category (smart home, tools, electro
   before they can reach the Homebox login.
 - Registration starts enabled so the first account can be created. Set
   `HBOX_OPTIONS_ALLOW_REGISTRATION` to `"false"` in `gitops/homebox/configmap.yaml` right after; household
-  members then join through invite links, which work with registration disabled.
+  members then join through invite links, which work with registration disabled. Closed 2026-12-11.
 - The provisioning script was tested 2026-10-24 against a throwaway `postgres:18-alpine`: it is
   idempotent, handles quotes in the password, and the new role can create tables.
 - Upload limit is raised to 32 MB (`HBOX_WEB_MAX_UPLOAD_SIZE` and the Ingress `proxy-body-size`) for
