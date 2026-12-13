@@ -27,7 +27,6 @@ configMapGenerator:
   - scripts/heating_check.py
   - scripts/apva_check.py
   - scripts/renovate_automerge.py
-  - scripts/anthropic_pool_watchdog.py
   - scripts/media_weekly.py
   - scripts/cron_cleanup.py
   - scripts/upstream_watch.py
