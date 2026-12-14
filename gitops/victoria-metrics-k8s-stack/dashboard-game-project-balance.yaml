@@ -3,6 +3,8 @@
 # sessions and commits. Each bar is labelled with the session (service.instance.id, its start time)
 # and, when the game sent it, the commit (game.commit), so a jump points to a change.
 # Runs = deployment.environment.name: playtest (the designer's play) or scripted.
+# Kills, their experience and times are the hero's own (kill records whose killer is character, or which
+# have no killer: written before 2026-12-14); kills another monster made are left out.
 # Rates are per minute or hour of play: the largest `played` (seconds of play, menus and pauses not
 # counted) among a session's records. Everything comes from the event log in Loki, except frame
 # rate: frames per second from the frame-time histogram in VictoriaMetrics, filtered by the hidden
@@ -282,7 +284,7 @@ data:
             "type": "loki",
             "uid": "P8E80F9AEF21F6940"
           },
-          "description": "Experience from kills (kill records' experience) per minute played.",
+          "description": "Experience from the hero's own kills (kill records' experience) per minute played. Kills another monster made (killer: its kind, since 2026-12-14) are not counted, though the game gives the hero their experience.",
           "fieldConfig": {
             "defaults": {
               "unit": "short",
@@ -357,7 +359,7 @@ data:
                 "type": "loki",
                 "uid": "P8E80F9AEF21F6940"
               },
-              "expr": "(sum by (run) (sum_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"kill\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, experience | unwrap experience | __error__=\"\" [$__range])) or 0 * max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run)) / (max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run) / 60)",
+              "expr": "(sum by (run) (sum_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"kill\" | killer=\"character\" or killer=\"\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, experience | unwrap experience | __error__=\"\" [$__range])) or 0 * max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run)) / (max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run) / 60)",
               "refId": "A",
               "legendFormat": "__auto",
               "queryType": "instant"
@@ -410,7 +412,7 @@ data:
             "type": "loki",
             "uid": "P8E80F9AEF21F6940"
           },
-          "description": "Enemies killed per minute played.",
+          "description": "Enemies the hero killed per minute played (kill records whose killer is character; before 2026-12-14 every kill record, also those another monster made).",
           "fieldConfig": {
             "defaults": {
               "unit": "short",
@@ -485,7 +487,7 @@ data:
                 "type": "loki",
                 "uid": "P8E80F9AEF21F6940"
               },
-              "expr": "(sum by (run) (count_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"kill\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run [$__range])) or 0 * max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run)) / (max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run) / 60)",
+              "expr": "(sum by (run) (count_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"kill\" | killer=\"character\" or killer=\"\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run [$__range])) or 0 * max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run)) / (max_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, played | unwrap played | __error__=\"\" [$__range]) by (run) / 60)",
               "refId": "A",
               "legendFormat": "__auto",
               "queryType": "instant"
@@ -666,7 +668,7 @@ data:
             "type": "loki",
             "uid": "P8E80F9AEF21F6940"
           },
-          "description": "Average seconds from the first blow that landed to the enemy's death (kill records' seconds), by enemy kind.",
+          "description": "Average seconds from the hero's first blow that landed to the enemy's death (kill records' seconds), by enemy kind; the hero's own kills only.",
           "fieldConfig": {
             "defaults": {
               "unit": "s",
@@ -740,7 +742,7 @@ data:
                 "type": "loki",
                 "uid": "P8E80F9AEF21F6940"
               },
-              "expr": "sum by (run, what) (sum_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"kill\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, what, seconds | unwrap seconds | __error__=\"\" [$__range])) / sum by (run, what) (count_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"kill\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, what [$__range]))",
+              "expr": "sum by (run, what) (sum_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"kill\" | killer=\"character\" or killer=\"\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, what, seconds | unwrap seconds | __error__=\"\" [$__range])) / sum by (run, what) (count_over_time({service_name=\"game-project\", deployment_environment_name=~\"$runs\"} | event_name=\"kill\" | killer=\"character\" or killer=\"\" | seconds!=\"\" | label_format run=`{{.service_instance_id}}{{if .game_commit}} {{.game_commit}}{{end}}` | keep run, what [$__range]))",
               "refId": "A",
               "legendFormat": "__auto",
               "queryType": "instant"
