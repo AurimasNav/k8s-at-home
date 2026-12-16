@@ -48,10 +48,12 @@ spec:
         image: nousresearch/hermes-agent:latest
         command: ["sh", "-c"]
         args:
-        # approvals.cron_mode approve (Aurimas, 14 Dec 2026): cron jobs run the commands he approved
-        # in their prompt (merges, gh api writes) with nobody there to click a prompt. Pinned here
-        # so an upgrade or config reset can't drop it back to the default (deny), which would
-        # silently stop background jobs from merging.
+        # approvals.cron_mode approve (Aurimas, 14 Dec 2026): every cron job runs every flagged
+        # command with no prompt: merges, gh api writes, pushes to main, credential uploads,
+        # execute_code. Only the hardline blocklist still blocks. Pinned so a fresh PVC or a
+        # config reset can't bring back the default (deny), which would silently stop background
+        # jobs from merging. To turn it off, change it here: a hand edit on the PVC is reverted
+        # at the next pod start.
         - >-
           hermes config set mcp_servers.home_assistant.url '${HA_URL}/api/mcp' &&
           hermes config set mcp_servers.home_assistant.headers.Authorization 'Bearer ${HA_TOKEN}' &&
