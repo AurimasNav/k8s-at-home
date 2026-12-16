@@ -204,9 +204,10 @@ kind: CronJob
 metadata:
   name: known-warnings
 spec:
-  # The 1st of each month, 06:00 UTC: after the app's daily data job (04:17 UTC) has written
-  # known-warnings-seen.json, which this reads from GitHub Pages. A missed start is made up
-  # within a day.
+  # The 1st of each month, 06:00 UTC. It reads the latest known-warnings-seen.json the app's
+  # daily data job published on GitHub Pages: normally the previous day's, as GitHub starts the
+  # 04:17 UTC run hours late; the 3-day limit covers that. A missed start is made up within a
+  # day.
   schedule: "0 6 1 * *"
   timeZone: Etc/UTC
   concurrencyPolicy: Forbid

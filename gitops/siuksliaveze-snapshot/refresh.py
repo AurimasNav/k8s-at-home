@@ -19,9 +19,10 @@ for 30 days (the `known` job, `schedule_pipeline.known --prune`: pipeline/known-
    they time out, leave the PR open and exit 1, so the Job fails (KubeJobFailed).
 
 If the last attempt fails, what it did save is still committed (each copy and each
-municipality's snapshot is saved whole), and the script exits 1 at the end.
+municipality's snapshot is saved whole; `known --prune` writes its file only when it succeeds),
+and the script exits 1 at the end.
 
-Without --push it is a dry run: it clones, runs the snapshot and lists what changed, but pushes
+Without --push it is a dry run: it clones, runs the command and lists what changed, but pushes
 nothing and opens, closes or merges no PR. The token (GITHUB_TOKEN, a fine-grained PAT for that
 one repository) reaches git through the environment of `git push` only, never a command line or
 a file, is removed from the environment of every other command, and is never printed.
