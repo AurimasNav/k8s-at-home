@@ -48,6 +48,10 @@ spec:
         image: nousresearch/hermes-agent:latest
         command: ["sh", "-c"]
         args:
+        # approvals.cron_mode approve (Aurimas, 14 Dec 2026): cron jobs run the commands he approved
+        # in their prompt (merges, gh api writes) with nobody there to click a prompt. Pinned here
+        # so an upgrade or config reset can't drop it back to the default (deny), which would
+        # silently stop background jobs from merging.
         - >-
           hermes config set mcp_servers.home_assistant.url '${HA_URL}/api/mcp' &&
           hermes config set mcp_servers.home_assistant.headers.Authorization 'Bearer ${HA_TOKEN}' &&
@@ -59,6 +63,7 @@ spec:
           hermes config set telegram.reactions true &&
           hermes config set display.platforms.telegram.cleanup_progress true &&
           hermes config set approvals.timeout 1800 &&
+          hermes config set approvals.cron_mode approve &&
           hermes config set plugins.enabled '["approval-ping"]'
         securityContext:
           runAsUser: 1000
