@@ -281,6 +281,24 @@ spec:
           publish step broke. It stays until the source is back or a PR removes it from the app's
           list of expected sources
         dashboard: https://github.com/AurimasNav/atlieku-surinkimo-grafikas/actions/workflows/schedule-data.yml
+    # The app's builds read the Address Register's snapshots in its pipeline/data (the register's
+    # sites refuse GitHub's runners); the address-register CronJob (gitops/siuksliaveze-snapshot)
+    # refreshes them every Thursday, and the merge publishes the oldest one's date. Over 10 days
+    # old means a weekly refresh missed and three days more: newly registered addresses aren't in
+    # the app until one lands. KubeJobFailed covers a failed run; this also covers a job that
+    # doesn't run or whose PR never merges, and stays until a newer snapshot is published.
+    # [2h30m], as for ScheduleDataNotPublished: it keeps firing through a fetch outage until
+    # ScheduleDataNotScraped has fired. The same rule is in the app's docs/monitoring.md.
+    - alert: ScheduleDataRegisterOld
+      expr: time() - last_over_time(siuksliaveze_register_snapshot_timestamp_seconds{job="siuksliaveze-data"}[2h30m]) > 10 * 86400
+      for: 30m
+      labels:
+        severity: warning
+      annotations:
+        summary: >-
+          Šiukšliavežė: the Address Register snapshots are {{ $value | humanizeDuration }} old; the
+          weekly address-register refresh hasn't landed
+        dashboard: https://github.com/AurimasNav/atlieku-surinkimo-grafikas/pulls?q=is%3Apr+head%3Adata%2Faddress-register
     # absent_over_time: also fires when the scrape itself is gone (VMStaticScrape removed or its job
     # renamed); then every other rule here would stay quiet.
     - alert: ScheduleDataNotScraped

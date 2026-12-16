@@ -106,7 +106,8 @@ kind: CronJob
 metadata:
   name: address-register
 spec:
-  # Thursdays, 01:00 UTC: a newly registered address reaches the app within a week. Not
+  # Thursdays, 01:00 UTC: a newly registered address reaches the app within a week (the app's
+  # ScheduleDataRegisterOld fires when its snapshots are 10 days old). Not
   # Monday (the app's weekly Renovate group), and its first try is done before site-copies
   # (03:00) and the app's daily data job (04:17 UTC, started later by GitHub on most days); a
   # third try can overlap them, which is harmless (other branches; main's runs queue). A missed
