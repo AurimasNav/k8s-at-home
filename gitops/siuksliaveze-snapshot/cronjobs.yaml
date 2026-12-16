@@ -106,8 +106,12 @@ kind: CronJob
 metadata:
   name: address-register
 spec:
-  # The 1st of the month, 01:00 UTC. A missed start is made up within a day.
-  schedule: "0 1 1 * *"
+  # Wednesdays, 01:00 UTC: a newly registered address reaches the app within a week. The app
+  # alerts when its snapshots are over 10 days old (ScheduleDataRegisterOld in
+  # victoria-metrics-k8s-stack/siuksliaveze.yaml). Not Monday (Renovate's weekly group there),
+  # not 03:00 (site-copies), long before the app's daily data job (04:17 UTC, started later
+  # by GitHub on most days). A missed start is made up within a day.
+  schedule: "0 1 * * 3"
   timeZone: Etc/UTC
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 86400

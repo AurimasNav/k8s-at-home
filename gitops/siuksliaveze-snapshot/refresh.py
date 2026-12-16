@@ -357,7 +357,7 @@ def close_stale_pr(api: Api, job: Job, push_enabled: bool) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("job", choices=JOBS, help="copies (daily) or register (monthly)")
+    parser.add_argument("job", choices=JOBS, help="copies (daily) or register (weekly)")
     parser.add_argument("--push", action="store_true", help="push, open and merge the PR (without it: dry run)")
     parser.add_argument("--attempts", type=int, default=1, help="snapshot runs before giving up")
     parser.add_argument("--retry-wait", type=int, default=600, help="seconds between snapshot runs")
