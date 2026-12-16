@@ -12,8 +12,9 @@ kind: Kustomization
 #   - site-copies: daily at 03:00 UTC, `snapshot --copies` (seconds). That's early enough for
 #     its PR to be merged before the app's daily data job (04:17 UTC); the merge also starts
 #     that job at once.
-#   - address-register: on the 1st of the month at 01:00 UTC, `snapshot --register` (about 6
-#     minutes, 0.5 GiB). get.data.gov.lt is often down, so it tries 3 times, an hour apart.
+#   - address-register: Thursdays at 01:00 UTC, `snapshot --register` (about 6 minutes per
+#     try, 0.5 GiB). get.data.gov.lt is often down, so it tries 3 times, an hour apart. Every
+#     run commits (the snapshots carry their date), so it opens and merges a PR each week.
 #   Each clones the public repo's main, runs the command in pipeline/ and, if
 #   pipeline/data changed, pushes a commit to its bot branch (data/site-copies,
 #   data/address-register; recreated from main on every run, force-pushed) and opens a PR.
