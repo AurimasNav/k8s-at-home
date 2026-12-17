@@ -48,6 +48,12 @@ spec:
         image: nousresearch/hermes-agent:latest
         command: ["sh", "-c"]
         args:
+        # approvals.cron_mode approve (Aurimas, 14 Dec 2026): every cron job runs every flagged
+        # command with no prompt: merges, gh api writes, pushes to main, credential uploads,
+        # execute_code. Only the hardline blocklist still blocks. Pinned so a fresh PVC or a
+        # config reset can't bring back the default (deny), which would silently stop background
+        # jobs from merging. To turn it off, change it here: a hand edit on the PVC is reverted
+        # at the next pod start.
         - >-
           hermes config set mcp_servers.home_assistant.url '${HA_URL}/api/mcp' &&
           hermes config set mcp_servers.home_assistant.headers.Authorization 'Bearer ${HA_TOKEN}' &&
@@ -59,6 +65,7 @@ spec:
           hermes config set telegram.reactions true &&
           hermes config set display.platforms.telegram.cleanup_progress true &&
           hermes config set approvals.timeout 1800 &&
+          hermes config set approvals.cron_mode approve &&
           hermes config set plugins.enabled '["approval-ping"]'
         securityContext:
           runAsUser: 1000
