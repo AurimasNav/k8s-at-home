@@ -774,7 +774,7 @@ views:
       color: '#8e24aa'
     - entity: sensor.kids_room_thermostat_temperature
       name: Kids room
-      color: '#d81b60'
+      color: '#3949ab'
     - entity: sensor.gaming_thermostat_temperature
       name: Gaming room
       color: '#00897b'
@@ -910,7 +910,7 @@ views:
       color: '#8e24aa'
     - entity: sensor.kids_room_thermostat_temperature
       name: Kids room
-      color: '#d81b60'
+      color: '#3949ab'
     - entity: sensor.gaming_thermostat_temperature
       name: Gaming room
       color: '#00897b'
@@ -1035,9 +1035,10 @@ views:
 
       **Rooms** are measured by the Eve wall thermostats (0.1 °C steps), added
       in December 2026, so the room lines on the 60-day graph start there.
-      Until the manifold actuators are swapped, the bedroom
-      thermostats switch the living-room floor loops and the living-room
-      thermostat switches the bathroom and bedroom loops.
+      Until the actuator wiring at the manifold is fixed, the Bedroom, Kids
+      room and Gaming room thermostats switch the living-room floor loops
+      (6–8), and the living-room thermostat switches the bathroom and bedroom
+      loops (1–4).
 
       **Electricity and cost** are estimates. The F1245 doesn't meter itself,
       so the kWh come from a model: 1970 W while the compressor runs, plus the
