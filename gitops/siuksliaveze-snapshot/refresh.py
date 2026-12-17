@@ -4,23 +4,25 @@
 runners: the Address Register (get.data.gov.lt answers them 500/403) and the municipal sites
 listed in the app's `snapshot.site_copies()` (403, at the network level). The build reads
 committed copies of them in pipeline/data instead. This cluster is in Lithuania, so it can take
-those copies:
+those copies. The same steps also drop the app's acknowledged warnings that no build has given
+for 30 days (the `known` job, `schedule_pipeline.known --prune`: pipeline/known-warnings.json):
 
-1. Shallow-clone main (a public repo: no token), `uv sync --locked`, and run
-   `python -m schedule_pipeline.snapshot --copies` (or `--register`) in pipeline/. A snapshot
-   run that fails is retried (--attempts, --retry-wait).
-2. If `git status --porcelain -- pipeline/data` is empty, stop (and close the job's PR if one is
-   still open: main already has that data).
-3. Otherwise commit pipeline/data to the job's bot branch, recreated from main on every run,
+1. Shallow-clone main (a public repo: no token), `uv sync --locked`, and run the job's command
+   in pipeline/ (`python -m schedule_pipeline.snapshot --copies`, `--register`, or
+   `schedule_pipeline.known --prune`). A run that fails is retried (--attempts, --retry-wait).
+2. If `git status --porcelain -- <the job's path>` is empty, stop (and close the job's PR if one
+   is still open: main already has that data).
+3. Otherwise commit the job's path to its bot branch, recreated from main on every run,
    force-push it, and open a PR unless one is open for that branch.
 4. Wait up to --wait-minutes for the head commit's `check` and `build` check runs (main's
    required checks). When both succeed, merge the PR with a merge commit. If either fails or
    they time out, leave the PR open and exit 1, so the Job fails (KubeJobFailed).
 
-If the last snapshot attempt fails, what it did save is still committed (each copy and each
-municipality's snapshot is saved whole), and the script exits 1 at the end.
+If the last attempt fails, what it did save is still committed (each copy and each
+municipality's snapshot is saved whole; `known --prune` writes its file only when it succeeds),
+and the script exits 1 at the end.
 
-Without --push it is a dry run: it clones, runs the snapshot and lists what changed, but pushes
+Without --push it is a dry run: it clones, runs the command and lists what changed, but pushes
 nothing and opens, closes or merges no PR. The token (GITHUB_TOKEN, a fine-grained PAT for that
 one repository) reaches git through the environment of `git push` only, never a command line or
 a file, is removed from the environment of every other command, and is never printed.
@@ -55,6 +57,8 @@ class Job(NamedTuple):
     branch: str
     title: str
     why: str
+    module: str = "schedule_pipeline.snapshot"
+    path: str = DATA  # what the job may change and commit
 
 
 JOBS = {
@@ -63,14 +67,30 @@ JOBS = {
         "--copies",
         "data/site-copies",
         "Refresh the copies of the sites that refuse GitHub's runners",
-        "the sites listed in `snapshot.site_copies()` refuse GitHub's runners",
+        "the sites listed in `snapshot.site_copies()` refuse GitHub's runners, so their data is "
+        "taken from there",
     ),
     "register": Job(
         "address-register",
         "--register",
         "data/address-register",
         "Refresh the Address Register snapshots",
-        "get.data.gov.lt and registrucentras.lt refuse GitHub's runners",
+        "get.data.gov.lt and registrucentras.lt refuse GitHub's runners, so their data is taken "
+        "from there",
+    ),
+    # Deletion only: it never adds an entry, so it can only make ScheduleDataNewWarnings more
+    # sensitive. It drops nothing (exit 1) if the record the daily job publishes is missing or
+    # more than 3 days old.
+    "known": Job(
+        "known-warnings",
+        "--prune",
+        "data/known-warnings",
+        "Drop acknowledged warnings no build has given for 30 days",
+        "it drops the entries of `pipeline/known-warnings.json` that no build of their source has "
+        "given for 30 days of its builds, from the record the daily job publishes "
+        "(`known-warnings-seen.json`)",
+        "schedule_pipeline.known",
+        "pipeline/known-warnings.json",
     ),
 }
 
@@ -201,37 +221,36 @@ def clone(source: str, workdir: Path) -> Path:
 
 
 def snapshot(repo: Path, job: Job, attempts: int, retry_wait: int) -> int:
-    """Runs the snapshot command until it succeeds, at most `attempts` times; its last exit
-    code."""
+    """Runs the job's command until it succeeds, at most `attempts` times; its last exit code."""
     pipeline = repo / "pipeline"
     run(["uv", "sync", "--locked", "--no-dev"], cwd=pipeline)
-    command = ["uv", "run", "--no-sync", "python", "-m", "schedule_pipeline.snapshot", job.option]
+    command = ["uv", "run", "--no-sync", "python", "-m", job.module, job.option]
     attempts = max(1, attempts)
     for attempt in range(1, attempts + 1):
         code = run(command, cwd=pipeline, check=False).returncode
         if code == 0:
             return 0
-        print(f"The snapshot failed (exit {code}), attempt {attempt} of {attempts}.", flush=True)
+        print(f"{job.module} failed (exit {code}), attempt {attempt} of {attempts}.", flush=True)
         if attempt < attempts:
             print(f"Trying again in {retry_wait // 60} minutes.", flush=True)
             time.sleep(retry_wait)
     return code
 
 
-def changes(repo: Path) -> list[str]:
-    """The changed paths under pipeline/data, as `git status --porcelain` lists them."""
-    status = output(git("status", "--porcelain", "--untracked-files=all", "--", DATA), cwd=repo)
+def changes(repo: Path, job: Job) -> list[str]:
+    """The changed paths under the job's path, as `git status --porcelain` lists them."""
+    status = output(git("status", "--porcelain", "--untracked-files=all", "--", job.path), cwd=repo)
     return [line for line in status.splitlines() if line.strip()]
 
 
 def commit(repo: Path, job: Job, snapshot_code: int) -> tuple[str, list[str]]:
-    """Commits pipeline/data on the job's branch; (commit SHA, "M path" lines)."""
+    """Commits the job's path on its branch; (commit SHA, "M path" lines)."""
     run(git("switch", "--force-create", job.branch), cwd=repo)
-    run(git("add", "--all", "--", DATA), cwd=repo)
-    files = output(git("diff", "--cached", "--name-status", "--", DATA), cwd=repo).splitlines()
-    body = f"Taken by the {job.cronjob} CronJob in k8s-at-home (gitops/siuksliaveze-snapshot)."
+    run(git("add", "--all", "--", job.path), cwd=repo)
+    files = output(git("diff", "--cached", "--name-status", "--", job.path), cwd=repo).splitlines()
+    body = f"Made by the {job.cronjob} CronJob in k8s-at-home (gitops/siuksliaveze-snapshot)."
     if snapshot_code:
-        body += f" The snapshot command failed (exit {snapshot_code}); these are the parts it saved."
+        body += f" The command failed (exit {snapshot_code}); these are the parts it saved."
     run(git("commit", "--quiet", "--message", job.title, "--message", body), cwd=repo)
     return output(git("rev-parse", "HEAD"), cwd=repo).strip(), files
 
@@ -264,9 +283,9 @@ def pr_body(job: Job, base_sha: str, files: list[str], snapshot_code: int) -> st
     lines = [
         f"From the `{job.cronjob}` CronJob in the maintainer's k3s cluster in Lithuania "
         "([k8s-at-home](https://github.com/AurimasNav/k8s-at-home), "
-        f"`gitops/siuksliaveze-snapshot`): {job.why}, so their data is taken from there.",
+        f"`gitops/siuksliaveze-snapshot`): {job.why}.",
         "",
-        f"It ran `uv run python -m schedule_pipeline.snapshot {job.option}` on `{BASE}` at "
+        f"It ran `uv run python -m {job.module} {job.option}` on `{BASE}` at "
         f"{base_sha[:7]}. Changed files:",
         "",
         *listed,
@@ -274,7 +293,7 @@ def pr_body(job: Job, base_sha: str, files: list[str], snapshot_code: int) -> st
     ]
     if snapshot_code:
         lines += [
-            f"The snapshot command failed (exit {snapshot_code}) after saving these; the rest is "
+            f"The command failed (exit {snapshot_code}) after saving these; the rest is "
             "unchanged. See the job's log.",
             "",
         ]
@@ -357,10 +376,10 @@ def close_stale_pr(api: Api, job: Job, push_enabled: bool) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("job", choices=JOBS, help="copies (daily) or register (weekly)")
+    parser.add_argument("job", choices=JOBS, help="copies (daily), register (weekly) or known (monthly)")
     parser.add_argument("--push", action="store_true", help="push, open and merge the PR (without it: dry run)")
-    parser.add_argument("--attempts", type=int, default=1, help="snapshot runs before giving up")
-    parser.add_argument("--retry-wait", type=int, default=600, help="seconds between snapshot runs")
+    parser.add_argument("--attempts", type=int, default=1, help="runs of the command before giving up")
+    parser.add_argument("--retry-wait", type=int, default=600, help="seconds between runs of the command")
     parser.add_argument("--wait-minutes", type=float, default=25, help="how long to wait for the checks")
     parser.add_argument("--workdir", type=Path, default=Path("/work"), help="an empty directory")
     parser.add_argument("--source", default=f"https://github.com/{REPO}.git", help="the repository to clone and push to")
@@ -376,13 +395,13 @@ def main(argv: list[str] | None = None) -> int:
     repo = clone(args.source, args.workdir)
     base_sha = output(git("rev-parse", "HEAD"), cwd=repo).strip()
     code = snapshot(repo, job, args.attempts, args.retry_wait)
-    changed = changes(repo)
+    changed = changes(repo, job)
     if not changed:
-        print(f"No change in {DATA}.", flush=True)
+        print(f"No change in {job.path}.", flush=True)
         if code == 0:  # with a failed run, an open PR may hold what this run couldn't take
             close_stale_pr(api, job, args.push)
         return 1 if code else 0
-    print(f"Changed in {DATA}:", *changed, sep="\n  ", flush=True)
+    print(f"Changed in {job.path}:", *changed, sep="\n  ", flush=True)
 
     sha, files = commit(repo, job, code)
     body = pr_body(job, base_sha, files, code)

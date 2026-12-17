@@ -8,16 +8,21 @@ kind: Kustomization
 # ukmerge.lt and sirvintos.lt). The job reads committed copies in pipeline/data instead. This
 # cluster is in Lithuania, where those sites answer, so it takes the copies:
 #
-# - cronjobs.yaml: two CronJobs, one script (refresh.py, configMapGenerator below).
+# - cronjobs.yaml: three CronJobs, one script (refresh.py, configMapGenerator below).
 #   - site-copies: daily at 03:00 UTC, `snapshot --copies` (seconds). That's early enough for
 #     its PR to be merged before the app's daily data job (04:17 UTC); the merge also starts
 #     that job at once.
 #   - address-register: Thursdays at 01:00 UTC, `snapshot --register` (about 6 minutes per
 #     try, 0.5 GiB). get.data.gov.lt is often down, so it tries 3 times, an hour apart. Every
 #     run commits (the snapshots carry their date), so it opens and merges a PR each week.
-#   Each clones the public repo's main, runs the command in pipeline/ and, if
-#   pipeline/data changed, pushes a commit to its bot branch (data/site-copies,
-#   data/address-register; recreated from main on every run, force-pushed) and opens a PR.
+#   - known-warnings: the 1st of each month at 06:00 UTC, `known --prune` (seconds): drops the
+#     entries of pipeline/known-warnings.json that no build has given for 30 days, from the
+#     record the app's daily job publishes (known-warnings-seen.json). Deletion only. A missing
+#     or stale record (over 3 days) fails the Job.
+#   Each clones the public repo's main, runs the command in pipeline/ and, if its path
+#   (pipeline/data; pipeline/known-warnings.json) changed, pushes a commit to its bot branch
+#   (data/site-copies, data/address-register, data/known-warnings; recreated from main on every
+#   run, force-pushed) and opens a PR.
 #   It merges the PR (merge commit) once the head commit's `check` and `build` pass. If they
 #   fail or take over 25 minutes, the PR stays open and the Job fails (KubeJobFailed, a
 #   warning on Telegram). A copy whose schedule files didn't change is left as it is, so most
