@@ -25,9 +25,11 @@ and the script exits 1 at the end.
 The `daily` job (CronJob daily-data) clones nothing: it starts the app's daily data run (the
 Schedule data workflow, schedule-data.yml) with a repository_dispatch of type `daily-data`, as
 GitHub starts the workflow's own schedule hours late. It then waits until GitHub lists the run
-the dispatch made (the dispatch itself answers only 204) and exits 1 if GitHub refuses the
-dispatch or lists no run in --wait-minutes, so the Job fails (KubeJobFailed). It doesn't wait
-for the run to finish: the app's own alerts (ScheduleData*) watch what it publishes.
+the dispatch made (the dispatch itself answers only 204). While GitHub doesn't answer (no
+answer, 5xx) it asks again, the dispatch every 5 minutes for an hour, so an outage of GitHub's
+that passes needs nobody. It exits 1 if GitHub refuses the dispatch (4xx), never answers it, or
+lists no run within --wait-minutes of taking it, so the Job fails (KubeJobFailed). It doesn't
+wait for the run to finish: the app's own alerts (ScheduleData*) watch what it publishes.
 
 Without --push it is a dry run: it clones, runs the command and lists what changed, but pushes
 nothing and opens, closes or merges no PR (`daily`: sends nothing). The token (GITHUB_TOKEN, a
@@ -399,27 +401,49 @@ def daily_runs(api: Api, since: datetime) -> list[dict]:
     return data["workflow_runs"]
 
 
-def start_daily_run(api: Api, wait: float, poll: float = POLL_SECONDS, pause: float = 60) -> dict:
+def unanswered(error: Failure) -> bool:
+    """GitHub didn't answer, or failed on its side (5xx): asking again later may work."""
+    return error.status is not None and (error.status == 0 or error.status >= 500)
+
+
+def listed_runs(api: Api, since: datetime) -> list[dict]:
+    """daily_runs(), with a listing GitHub didn't answer counted as no run yet: the dispatch may
+    well have made one. A 4xx still fails."""
+    try:
+        return daily_runs(api, since)
+    except Failure as error:
+        if not unanswered(error):
+            raise
+        print(f"{error}; counted as no run yet.", flush=True)
+        return []
+
+
+def start_daily_run(
+    api: Api, wait: float, poll: float = POLL_SECONDS, pause: float = 300, sends: int = 12
+) -> dict:
     """Starts the app's daily data run and returns it, once GitHub lists it. A dispatch that got
-    no answer (network error, 5xx) is sent again, up to 3 times, unless its run shows up after
-    all. Failure if GitHub refuses it (4xx) or lists no run within `wait` seconds."""
+    no answer (network error, 5xx) is sent again every `pause` seconds, up to `sends` times (an
+    hour), unless its run shows up after all: an outage of GitHub's that needs nobody doesn't
+    fail the Job. Failure if GitHub refuses it (4xx), never answers, or lists no run within
+    `wait` seconds of taking it."""
     # A minute back: the run's `created_at` comes from GitHub's clock, not this one.
     since = datetime.now(UTC) - timedelta(minutes=1)
-    for attempt in range(3):
+    for attempt in range(1, sends + 1):
         try:
             api.call("POST", f"/repos/{REPO}/dispatches", {"event_type": DAILY_EVENT}, ok=(204,))
             print(f"Sent repository_dispatch {DAILY_EVENT} to {REPO}.", flush=True)
             break
         except Failure as error:
-            if attempt == 2 or error.status is None or 0 < error.status < 500:
+            if attempt == sends or not unanswered(error):
                 raise
-            print(f"{error}; asking again in {pause:.0f} s.", flush=True)
+            print(f"{error}; asking again in {pause / 60:.0f} minutes.", flush=True)
             time.sleep(pause)
-            if daily_runs(api, since):
+            if listed_runs(api, since):
+                print("GitHub took the dispatch after all.", flush=True)
                 break
     deadline = time.monotonic() + wait
     while True:
-        runs = daily_runs(api, since)
+        runs = listed_runs(api, since)
         if runs:
             run = runs[0]
             print(f"{DAILY_WORKFLOW} run {run['id']} started ({run['status']}): {run['html_url']}", flush=True)
@@ -457,7 +481,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.push:
             print(f"Dry run: would send repository_dispatch {DAILY_EVENT} to {REPO}.", flush=True)
             return 0
-        start_daily_run(api, args.wait_minutes * 60, args.poll_seconds, pause=2 * args.poll_seconds)
+        start_daily_run(api, args.wait_minutes * 60, args.poll_seconds, pause=10 * args.poll_seconds)
         return 0
     job = JOBS[args.job]
 

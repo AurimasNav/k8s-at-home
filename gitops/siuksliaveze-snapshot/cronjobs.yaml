@@ -303,11 +303,12 @@ metadata:
 spec:
   # 04:17 UTC daily: starts the app's daily data run (the Schedule data workflow) with a
   # repository_dispatch, as GitHub started the workflow's own daily schedule hours late (a
-  # median of 8 hours from October to December 2026, up to 20 in December). The app keeps
-  # GitHub's schedule as a fallback (schedule-data-fallback.yml): it starts the run itself only
-  # if no run of main since 04:00 UTC succeeded or is running, so a missed start here is made up
-  # by GitHub, hours later. A start missed by more than 3 hours is left to that fallback rather
-  # than run twice.
+  # median of 8 hours from October to December 2026; in December 9 to 20 hours on most days,
+  # once 23.5). The app keeps GitHub's schedule as a fallback (schedule-data-fallback.yml, due
+  # at 08:17 UTC): it starts the run itself only if no run of main since 04:00 UTC of its day
+  # succeeded or is queued or running, so a day this can't start the run is made up by GitHub,
+  # hours later. A start missed by more than 3 hours (07:17) is left to that fallback rather
+  # than run next to it.
   # After site-copies (03:00), whose merged PR also starts a run: on such a day both build, an
   # hour apart, so the daily run keeps one fixed time.
   schedule: "17 4 * * *"
@@ -329,9 +330,10 @@ spec:
         - action: Ignore
           onPodConditions:
           - type: DisruptionTarget
-      # Up to 3 sends of the dispatch a minute apart, then up to 10 minutes for the run to show
-      # up; GitHub lists it within seconds.
-      activeDeadlineSeconds: 1800
+      # While GitHub doesn't answer, a send every 5 minutes for an hour, then up to 30 minutes
+      # for the run to show up (GitHub lists it within seconds), with retries of the listings:
+      # about 6000 s at worst. Done by 06:17 UTC, before the fallback's 08:17.
+      activeDeadlineSeconds: 7200
       template:
         metadata:
           labels:
@@ -351,7 +353,7 @@ spec:
           - name: refresh
             image: ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie
             command: ["python3", "/etc/siuksliaveze-snapshot/refresh.py", "daily", "--push",
-                      "--wait-minutes", "10"]
+                      "--wait-minutes", "30"]
             env:
             - name: HOME
               value: /tmp

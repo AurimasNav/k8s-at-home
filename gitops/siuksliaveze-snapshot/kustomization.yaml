@@ -29,10 +29,11 @@ kind: Kustomization
 #   days there's nothing to commit.
 #   - daily-data: daily at 04:17 UTC, `daily` (seconds): starts the app's daily data run, the
 #     Schedule data workflow, with a repository_dispatch (`daily-data`), as GitHub starts the
-#     workflow's own schedule hours late. Clones nothing; the Job fails if GitHub refuses the
-#     dispatch or lists no run within 10 minutes. The app keeps GitHub's schedule as a fallback
-#     (schedule-data-fallback.yml) that starts the run only if none of main since 04:00 UTC
-#     succeeded or is running.
+#     workflow's own schedule hours late. Clones nothing; asks again while GitHub doesn't
+#     answer (an hour); the Job fails if GitHub refuses the dispatch, never answers, or lists
+#     no run within 30 minutes. The app keeps GitHub's schedule as a fallback
+#     (schedule-data-fallback.yml, due at 08:17 UTC) that starts the run only if none of main
+#     since 04:00 UTC of its day succeeded or is queued or running.
 # - externalsecret.yaml: the GitHub token, Doppler SIUKSLIAVEZE_GITHUB_TOKEN.
 # - networkpolicy.yaml: no ingress; egress DNS and HTTPS only.
 #
