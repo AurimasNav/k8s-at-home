@@ -8,10 +8,10 @@ kind: Kustomization
 # ukmerge.lt and sirvintos.lt). The job reads committed copies in pipeline/data instead. This
 # cluster is in Lithuania, where those sites answer, so it takes the copies:
 #
-# - cronjobs.yaml: three CronJobs, one script (refresh.py, configMapGenerator below).
+# - cronjobs.yaml: four CronJobs, one script (refresh.py, configMapGenerator below).
 #   - site-copies: daily at 03:00 UTC, `snapshot --copies` (seconds). That's early enough for
-#     its PR to be merged before the app's daily data job (04:17 UTC); the merge also starts
-#     that job at once.
+#     its PR to be merged before the app's daily data run (04:17 UTC); the merge also starts
+#     a run at once.
 #   - address-register: Thursdays at 01:00 UTC, `snapshot --register` (about 6 minutes per
 #     try, 0.5 GiB). get.data.gov.lt is often down, so it tries 3 times, an hour apart. Every
 #     run commits (the snapshots carry their date), so it opens and merges a PR each week.
@@ -27,6 +27,13 @@ kind: Kustomization
 #   fail or take over 25 minutes, the PR stays open and the Job fails (KubeJobFailed, a
 #   warning on Telegram). A copy whose schedule files didn't change is left as it is, so most
 #   days there's nothing to commit.
+#   - daily-data: daily at 04:17 UTC, `daily` (seconds): starts the app's daily data run, the
+#     Schedule data workflow, with a repository_dispatch (`daily-data`), as GitHub starts the
+#     workflow's own schedule hours late. Clones nothing; asks again while GitHub doesn't
+#     answer (an hour); the Job fails if GitHub refuses the dispatch, never answers, or lists
+#     no run within 30 minutes. The app keeps GitHub's schedule as a fallback
+#     (schedule-data-fallback.yml, due at 08:17 UTC) that starts the run only if none of main
+#     since 04:00 UTC of its day succeeded or is queued or running.
 # - externalsecret.yaml: the GitHub token, Doppler SIUKSLIAVEZE_GITHUB_TOKEN.
 # - networkpolicy.yaml: no ingress; egress DNS and HTTPS only.
 #
