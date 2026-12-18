@@ -657,12 +657,14 @@ views:
     - entity: sensor.prio_43086
       name: Priority
     - type: section
-      label: Rooms (measured by the AC units)
-    - entity: sensor.ac_living_room_temperature
+      label: Rooms (wall thermostats)
+    - entity: sensor.living_room_thermostat_temperature
       name: Living room
-    - entity: sensor.ac_bedroom_temperature
+    - entity: sensor.bedroom_thermostat_temperature
       name: Bedroom
-    - entity: sensor.ac_gaming_temperature
+    - entity: sensor.kids_room_thermostat_temperature
+      name: Kids room
+    - entity: sensor.gaming_thermostat_temperature
       name: Gaming room
     - entity: sensor.flexit_nordic_extract_air_temperature
       name: Extract air (whole house, Flexit)
@@ -764,13 +766,16 @@ views:
     - entity: sensor.calc_supply_s1_43009
       name: Supply target
       color: '#e53935'
-    - entity: sensor.ac_living_room_temperature
+    - entity: sensor.living_room_thermostat_temperature
       name: Living room
       color: '#43a047'
-    - entity: sensor.ac_bedroom_temperature
+    - entity: sensor.bedroom_thermostat_temperature
       name: Bedroom
       color: '#8e24aa'
-    - entity: sensor.ac_gaming_temperature
+    - entity: sensor.kids_room_thermostat_temperature
+      name: Kids room
+      color: '#3949ab'
+    - entity: sensor.gaming_thermostat_temperature
       name: Gaming room
       color: '#00897b'
     - entity: sensor.flexit_nordic_extract_air_temperature
@@ -897,13 +902,16 @@ views:
     - entity: sensor.calc_supply_s1_43009
       name: Supply target
       color: '#e53935'
-    - entity: sensor.ac_living_room_temperature
+    - entity: sensor.living_room_thermostat_temperature
       name: Living room
       color: '#43a047'
-    - entity: sensor.ac_bedroom_temperature
+    - entity: sensor.bedroom_thermostat_temperature
       name: Bedroom
       color: '#8e24aa'
-    - entity: sensor.ac_gaming_temperature
+    - entity: sensor.kids_room_thermostat_temperature
+      name: Kids room
+      color: '#3949ab'
+    - entity: sensor.gaming_thermostat_temperature
       name: Gaming room
       color: '#00897b'
     - entity: sensor.flexit_nordic_extract_air_temperature
@@ -1025,9 +1033,12 @@ views:
       **Room sensor factor** (menu 1.9.4) only matters once a room sensor is
       connected. Until then the pump knows nothing about the rooms.
 
-      **Rooms** are measured by the AC units: whole degrees, mounted near the
-      ceiling, and they barely update while the AC is off. Read the trend, not
-      the last degree.
+      **Rooms** are measured by the Eve wall thermostats (0.1 °C steps), added
+      in December 2026, so the room lines on the 60-day graph start there.
+      Until the actuator wiring at the manifold is fixed, the Bedroom, Kids
+      room and Gaming room thermostats switch the living-room floor loops
+      (6–8), and the living-room thermostat switches the bathroom and bedroom
+      loops (1–4).
 
       **Electricity and cost** are estimates. The F1245 doesn't meter itself,
       so the kWh come from a model: 1970 W while the compressor runs, plus the
