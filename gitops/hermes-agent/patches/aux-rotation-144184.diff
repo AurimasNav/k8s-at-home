@@ -1,8 +1,8 @@
 diff --git a/agent/auxiliary_client.py b/agent/auxiliary_client.py
-index ce10ffae4c..e8b39ecd76 100644
+index 1e5b261f71..458f8aaa6c 100644
 --- a/agent/auxiliary_client.py
 +++ b/agent/auxiliary_client.py
-@@ -7351,7 +7351,7 @@ async def _aoutcome(awaitable: Any) -> tuple[Any, Optional[Exception]]:
+@@ -7263,7 +7263,7 @@ async def _aoutcome(awaitable: Any) -> tuple[Any, Optional[Exception]]:
  
  class _LadderStep(NamedTuple):
      """A provider request the ladder asks its driver to perform. kind: "call" (client, kwargs) |
@@ -11,7 +11,7 @@ index ce10ffae4c..e8b39ecd76 100644
      kind: str
      args: tuple
  
-@@ -7634,7 +7634,8 @@ def _ladder_credential_rungs(
+@@ -7546,7 +7546,8 @@ def _ladder_credential_rungs(
          if _recover_failure_pool(route, first_err):
              logger.info("Auxiliary %s%s: recovered %s via credential-pool rotation after %s",
                          task or "call", tag, pool_provider, type(first_err.error).__name__)
@@ -21,9 +21,9 @@ index ce10ffae4c..e8b39ecd76 100644
              resp, first_err = yield from _rung(step, accept, route)
              if first_err is None:
                  return resp, None
-@@ -7965,9 +7966,9 @@ def _ladder_step_call(
+@@ -7878,9 +7879,9 @@ def _ladder_step_call(
      if step.kind == "call":
-         return "call", step.args, dict(provider=req.resolved_provider, api_mode=req.resolved_api_mode)
+         return "call", step.args, dict(provider=req.request_provider, api_mode=req.resolved_api_mode)
      if step.kind == "retry_same_provider":
 -        retry_provider, retry_model, repairs = step.args
 +        retry_provider, retry_model, repairs, *overrides = step.args
