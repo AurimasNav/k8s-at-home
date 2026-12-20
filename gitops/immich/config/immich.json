@@ -20,7 +20,8 @@
   },
   "machineLearning": {
     "enabled": true,
-    "urls": ["http://immich-machine-learning:3003"]
+    "urls": ["http://immich-machine-learning:3003"],
+    "clip": { "modelName": "ViT-B-32__openai" }
   },
   "newVersionCheck": {
     "enabled": false
@@ -39,6 +40,9 @@
   },
   "passwordLogin": {
     "enabled": true
+  },
+  "passkey": {
+    "enabled": false
   },
   "server": {
     "externalDomain": "https://photos.sync.lt",
