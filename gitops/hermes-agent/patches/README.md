@@ -19,3 +19,7 @@ and delete diffs that report "already in this image" (plus their mount).
   Ported to v0.23.5 (the retry step now also carries `repairs`; the override dict
   became its optional 4th field). Same test on v0.23.5: fails unpatched
   (`sent=['capped', 'capped']`), passes patched.
+  Rebased onto v1.0.8 (a context line in `_ladder_step_call` changed to
+  `req.request_provider`; the changed lines are the same). On v1.0.8 the upstream
+  test fails unpatched and passes patched, and the 807 other `tests/agent/test_aux*.py`
+  tests pass with the patch.
