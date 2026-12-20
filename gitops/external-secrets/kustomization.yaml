@@ -4,13 +4,12 @@ kind: Kustomization
 resources:
 - ./clustersecretstore.yaml
 - ./hermes-token-rbac.yaml
-- ./storage-migration.yaml
 
 helmGlobals:
   chartHome: charts
 helmCharts:
 - name: external-secrets
-  version: 2.15.0
+  version: 3.0.0
   repo: https://charts.external-secrets.io
   releaseName: external-secrets
   namespace: external-secrets
