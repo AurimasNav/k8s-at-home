@@ -1,7 +1,8 @@
 #!/bin/sh
 # Give the CAD venv a stand-in libGL.so.1 when the Hermes image has none (cad-venv init container).
 #
-# build123d needs OCP (cadquery-ocp-novtk), whose bundled libTKOpenGl links libGL.so.1. Hermes images
+# build123d needs OpenCascade bindings whose bundled libTKOpenGl links libGL.so.1: cadquery-ocp-novtk up
+# to build123d 0.14, nanocct from 0.15 (`import build123d` loads nanocct._TKOpenGl). Hermes images
 # up to v2026.9.24 carried libGL only as a dependency of xvfb; from v0.21.6 on they don't, so
 # `import build123d` fails with "libGL.so.1: cannot open shared object file". The CAD tools only model
 # and export shapes; they never draw, so a library that defines every gl* symbol OCP asks for as
@@ -17,7 +18,9 @@ if "$py" -c "import build123d" 2>/dev/null; then
   exit 0
 fi
 libs=; gl=
-for d in "$venv"/lib/python3*/site-packages/cadquery_ocp_novtk.libs; do [ -d "$d" ] && libs=$d && break; done
+for d in "$venv"/lib/python3*/site-packages/nanocct.libs "$venv"/lib/python3*/site-packages/cadquery_ocp_novtk.libs; do
+  [ -d "$d" ] && libs=$d && break
+done
 for f in "$libs"/libTKOpenGl*.so*; do [ -e "$f" ] && gl=$f && break; done
 if [ -z "$gl" ] || ! ldd "$gl" | grep -q "libGL.so.1 => not found"; then
   echo "gl-stub: build123d does not import, and not because of a missing libGL" >&2
