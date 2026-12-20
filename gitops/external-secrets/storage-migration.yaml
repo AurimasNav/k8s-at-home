@@ -63,24 +63,28 @@ metadata:
 data:
   migrate.sh: |
     set -eu
+    set -o pipefail  # busybox ash supports it; a failed `kubectl get` must fail the get | replace pipe
     crds="externalsecrets clusterexternalsecrets secretstores clustersecretstores"
     stored() { kubectl get crd "$1.external-secrets.io" -o jsonpath='{.status.storedVersions}'; }
     for c in $crds; do echo "$c storedVersions before: $(stored "$c")"; done
     failed=0
     for c in $crds; do
       n=0
-      for obj in $(kubectl get "$c.external-secrets.io" -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}'); do
+      # set -e ignores a failing command substitution in a for list, so check the list call explicitly
+      objs=$(kubectl get "$c.external-secrets.io" -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}') ||
+        { echo "listing $c failed, storedVersions left as they are"; exit 1; }
+      for obj in $objs; do
         ns=${obj%%/*}; name=${obj#*/}
         set -- "$c.external-secrets.io" "$name"
         [ -n "$ns" ] && set -- "$@" -n "$ns"
         done_=0
         # A Conflict means the object changed between get and replace; get it again and retry.
         for try in 1 2 3 4 5; do
-          if kubectl get "$@" -o json | kubectl replace -f - >/dev/null 2>/tmp/err; then done_=1; break; fi
-          if grep -q NotFound /tmp/err; then done_=1; break; fi
+          if kubectl get "$@" -o json 2>/tmp/err.get | kubectl replace -f - >/dev/null 2>/tmp/err; then done_=1; break; fi
+          if grep -q NotFound /tmp/err /tmp/err.get; then done_=1; break; fi
           sleep 2
         done
-        if [ "$done_" = 1 ]; then n=$((n + 1)); else failed=1; echo "FAILED $c $obj: $(cat /tmp/err)"; fi
+        if [ "$done_" = 1 ]; then n=$((n + 1)); else failed=1; echo "FAILED $c $obj: $(cat /tmp/err.get /tmp/err)"; fi
       done
       echo "$c: rewrote $n object(s)"
     done
