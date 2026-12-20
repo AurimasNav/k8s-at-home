@@ -4,7 +4,6 @@ kind: Kustomization
 resources:
 - ./clustersecretstore.yaml
 - ./hermes-token-rbac.yaml
-- ./storage-migration.yaml
 
 helmGlobals:
   chartHome: charts
