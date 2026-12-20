@@ -4,6 +4,7 @@ kind: Kustomization
 resources:
 - ./clustersecretstore.yaml
 - ./hermes-token-rbac.yaml
+- ./clear-last-applied.yaml
 
 helmGlobals:
   chartHome: charts
