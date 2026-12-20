@@ -1,0 +1,147 @@
+# One-off before the external-secrets 3.0 chart (#1291), removed again in that PR.
+#
+# The four core CRDs (externalsecrets, clusterexternalsecrets, secretstores, clustersecretstores)
+# still list v1beta1 in status.storedVersions: the operator was installed in 2023, when v1beta1
+# was the storage version. 3.0 drops v1beta1 from the CRDs, and the API server refuses a CRD
+# that drops a version still listed there, so the 3.0 sync would fail on those four CRDs after
+# already rolling out the 3.0 pods.
+#
+# This Job does the storage migration from the upstream 3.0 guide (docs/guides/migration-3.0.md)
+# on the running 2.15 release: it rewrites every object of those four kinds once with an
+# unchanged spec, which stores it as v1, and only when every rewrite succeeded it sets
+# storedVersions to ["v1"]. It changes no spec, so no ExternalSecret refreshes and no Secret
+# changes. Running it again is harmless.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: eso-storage-migration
+  namespace: external-secrets
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: eso-storage-migration
+rules:
+- apiGroups: ["external-secrets.io"]
+  resources: ["externalsecrets", "clusterexternalsecrets", "secretstores", "clustersecretstores"]
+  verbs: ["get", "list", "update"]
+- apiGroups: ["apiextensions.k8s.io"]
+  resources: ["customresourcedefinitions"]
+  resourceNames:
+  - externalsecrets.external-secrets.io
+  - clusterexternalsecrets.external-secrets.io
+  - secretstores.external-secrets.io
+  - clustersecretstores.external-secrets.io
+  verbs: ["get"]
+- apiGroups: ["apiextensions.k8s.io"]
+  resources: ["customresourcedefinitions/status"]
+  resourceNames:
+  - externalsecrets.external-secrets.io
+  - clusterexternalsecrets.external-secrets.io
+  - secretstores.external-secrets.io
+  - clustersecretstores.external-secrets.io
+  verbs: ["get", "patch"]  # kubectl patch --subresource=status reads it first
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: eso-storage-migration
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: eso-storage-migration
+subjects:
+- kind: ServiceAccount
+  name: eso-storage-migration
+  namespace: external-secrets
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: eso-storage-migration
+  namespace: external-secrets
+data:
+  migrate.sh: |
+    set -eu
+    set -o pipefail  # busybox ash supports it; a failed `kubectl get` must fail the get | replace pipe
+    crds="externalsecrets clusterexternalsecrets secretstores clustersecretstores"
+    stored() { kubectl get crd "$1.external-secrets.io" -o jsonpath='{.status.storedVersions}'; }
+    for c in $crds; do echo "$c storedVersions before: $(stored "$c")"; done
+    failed=0
+    for c in $crds; do
+      n=0
+      # set -e ignores a failing command substitution in a for list, so check the list call explicitly
+      objs=$(kubectl get "$c.external-secrets.io" -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}') ||
+        { echo "listing $c failed, storedVersions left as they are"; exit 1; }
+      for obj in $objs; do
+        ns=${obj%%/*}; name=${obj#*/}
+        set -- "$c.external-secrets.io" "$name"
+        [ -n "$ns" ] && set -- "$@" -n "$ns"
+        done_=0
+        # A Conflict means the object changed between get and replace; get it again and retry.
+        for try in 1 2 3 4 5; do
+          if kubectl get "$@" -o json 2>/tmp/err.get | kubectl replace -f - >/dev/null 2>/tmp/err; then done_=1; break; fi
+          if grep -q NotFound /tmp/err /tmp/err.get; then done_=1; break; fi
+          sleep 2
+        done
+        if [ "$done_" = 1 ]; then n=$((n + 1)); else failed=1; echo "FAILED $c $obj: $(cat /tmp/err.get /tmp/err)"; fi
+      done
+      echo "$c: rewrote $n object(s)"
+    done
+    if [ "$failed" != 0 ]; then echo "not every object was rewritten, storedVersions left as they are"; exit 1; fi
+    for c in $crds; do
+      kubectl patch crd "$c.external-secrets.io" --subresource=status --type=merge \
+        -p '{"status":{"storedVersions":["v1"]}}' >/dev/null
+      echo "$c storedVersions after: $(stored "$c")"
+    done
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: eso-storage-migration
+  namespace: external-secrets
+  annotations:
+    # After the ServiceAccount and RBAC above (wave 0).
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      serviceAccountName: eso-storage-migration
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: migrate
+        image: alpine/k8s:1.37.4
+        command: ["sh", "/script/migrate.sh"]
+        env:
+        - name: HOME
+          value: /tmp
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
+          limits:
+            memory: 128Mi
+        volumeMounts:
+        - name: script
+          mountPath: /script
+          readOnly: true
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: script
+        configMap:
+          name: eso-storage-migration
+      - name: tmp
+        emptyDir: {}
