@@ -1,0 +1,128 @@
+# One-off repair after the storage migration (#1296), removed again in a follow-up PR.
+#
+# #1296 rewrote every ExternalSecret with `kubectl get -o json | kubectl replace -f -`.
+# kubectl replace refreshes an existing kubectl.kubernetes.io/last-applied-configuration
+# annotation from the object it sends, so on the 35 ExternalSecrets Argo CD applies
+# client-side the annotation now holds the live object: resourceVersion, uid, status.
+# Argo's next apply builds its three-way patch against that and removes resourceVersion,
+# which the API server refuses ("metadata.resourceVersion: Invalid value: 0"), so 23 apps
+# can't sync. This Job deletes the annotation where it contains resourceVersion; Argo's
+# next apply writes a correct one again. Objects with a correct annotation or none are
+# left alone.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: eso-clear-last-applied
+  namespace: external-secrets
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: eso-clear-last-applied
+rules:
+- apiGroups: ["external-secrets.io"]
+  resources: ["externalsecrets", "clusterexternalsecrets", "secretstores", "clustersecretstores"]
+  verbs: ["get", "list", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: eso-clear-last-applied
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: eso-clear-last-applied
+subjects:
+- kind: ServiceAccount
+  name: eso-clear-last-applied
+  namespace: external-secrets
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: eso-clear-last-applied
+  namespace: external-secrets
+data:
+  clear.sh: |
+    set -eu
+    set -o pipefail
+    ann=kubectl.kubernetes.io/last-applied-configuration
+    cleared=0; kept=0; failed=0
+    for c in externalsecrets clusterexternalsecrets secretstores clustersecretstores; do
+      # set -e ignores a failing command substitution in a for list, so check the list call explicitly
+      objs=$(kubectl get "$c.external-secrets.io" -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}') ||
+        { echo "listing $c failed"; exit 1; }
+      for obj in $objs; do
+        ns=${obj%%/*}; name=${obj#*/}
+        set -- "$c.external-secrets.io" "$name"
+        [ -n "$ns" ] && set -- "$@" -n "$ns"
+        if ! cur=$(kubectl get "$@" -o jsonpath='{.metadata.annotations.kubectl\.kubernetes\.io/last-applied-configuration}' 2>/tmp/err); then
+          grep -q NotFound /tmp/err && continue
+          failed=1; echo "FAILED get $c $obj: $(cat /tmp/err)"; continue
+        fi
+        case "$cur" in
+          *'"resourceVersion"'*) ;;
+          *) kept=$((kept + 1)); continue ;;
+        esac
+        if kubectl annotate "$@" "$ann-" >/dev/null 2>/tmp/err; then
+          cleared=$((cleared + 1)); echo "cleared $c $obj"
+        elif grep -q NotFound /tmp/err; then
+          continue
+        else
+          failed=1; echo "FAILED annotate $c $obj: $(cat /tmp/err)"
+        fi
+      done
+    done
+    echo "cleared $cleared, left $kept alone"
+    [ "$failed" = 0 ]
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: eso-clear-last-applied
+  namespace: external-secrets
+  annotations:
+    # After the ServiceAccount and RBAC above (wave 0).
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      serviceAccountName: eso-clear-last-applied
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: clear
+        image: alpine/k8s:1.37.4
+        command: ["sh", "/script/clear.sh"]
+        env:
+        - name: HOME
+          value: /tmp
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
+          limits:
+            memory: 128Mi
+        volumeMounts:
+        - name: script
+          mountPath: /script
+          readOnly: true
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: script
+        configMap:
+          name: eso-clear-last-applied
+      - name: tmp
+        emptyDir: {}
