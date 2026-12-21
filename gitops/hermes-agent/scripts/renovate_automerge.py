@@ -11,7 +11,14 @@ A PR is merged only when:
 - it is not a major update (those need a human)
 - it changes more than comments (Renovate only bumps the URL comment of vendored
   HA integrations; the code must be updated by hand first)
-- it does not roll the Hermes pod (a restart would cut this job off mid-run)
+
+A PR that would roll the Hermes pod is not merged inside the loop (the restart
+would cut this job off mid-run). After the other merges, every such PR is handed
+to /opt/data/coordination/merge_batch_when_idle.py in a detached process: it
+merges them as one change to main (one restart) once no other Hermes task, chat
+or cron turn (this job's own summary included), is running and the coordination
+board has no HOLD line, and schedules a post-merge check (+12 min). Before a
+Hermes image bump it backs up state.db and config.yaml. Majors are still held.
 
 After each merge, every ArgoCD app whose path the PR touches must reach
 Synced/Healthy on the new commit, with all pods Ready, before the next PR is
@@ -56,6 +63,13 @@ RUN_BUDGET = 30 * 60
 POLL = 15
 REBASE_UNCHECKED = "- [ ] <!-- rebase-check -->"
 KUBECTL = shutil.which("kubectl") or "/usr/local/sbin/kubectl"
+COORD = "/opt/data/coordination"
+QUEUE_THREAD = "501"          # home-server topic: heads-up, give-up notice and the check report
+QUEUE_DELAY = 90              # s; lets this job's own summary turn start before the first idle check
+QUEUE_MAX_WAIT = 180          # min the batch waits for every Hermes task to be idle
+HERMES_IMAGE = "nousresearch/hermes-agent"
+STATE_DB, CONFIG = "/opt/data/state.db", "/opt/data/config.yaml"
+BACKUPS, BACKUPS_KEEP = "/opt/data/backups", 4
 START = time.monotonic()
 
 
@@ -209,6 +223,23 @@ def restarts_hermes(files):
     return False
 
 
+def new_tags(files):
+    """{image name: new tag} for the newTag lines a PR changes in any kustomization.yaml."""
+    out = {}
+    for f in files:
+        if not f["filename"].endswith("kustomization.yaml"):
+            continue
+        name = None
+        for ln in (f.get("patch") or "").splitlines():
+            m = re.match(r"^[ +-]\s*- name:\s*(\S+)", ln)
+            if m:
+                name = m.group(1)
+            m = re.match(r"^\+\s*newTag:\s*(\S+)", ln)
+            if m and name:
+                out[name] = m.group(1).strip("\"'")
+    return out
+
+
 def apps_for(files, apps):
     hit = {}
     for f in files:
@@ -327,6 +358,108 @@ def cluster_health():
     return lines
 
 
+# ---------- Hermes-restarting PRs ----------
+
+def backup_state(tag):
+    """Online copy of state.db + config.yaml before a Hermes image bump. Returns (ok, detail)."""
+    import sqlite3
+    dst = os.path.join(BACKUPS, f"pre-{tag}-{time.strftime('%Y%m%d')}")
+    try:
+        os.makedirs(dst, exist_ok=True)
+        src = sqlite3.connect(f"file:{STATE_DB}?mode=ro", uri=True)
+        out = sqlite3.connect(os.path.join(dst, "state.db"))
+        src.backup(out)
+        out.close()
+        src.close()
+        shutil.copy2(CONFIG, os.path.join(dst, "config.yaml"))
+        chk = sqlite3.connect(f"file:{os.path.join(dst, 'state.db')}?mode=ro", uri=True)
+        qc = chk.execute("pragma quick_check").fetchone()[0]
+        chk.close()
+        if qc != "ok":
+            return False, f"backup quick_check: {qc}"
+        old = sorted((d for d in os.listdir(BACKUPS) if d.startswith("pre-")),
+                     key=lambda d: os.path.getmtime(os.path.join(BACKUPS, d)))
+        for d in old[:-BACKUPS_KEEP]:
+            shutil.rmtree(os.path.join(BACKUPS, d), ignore_errors=True)
+        size = os.path.getsize(os.path.join(dst, "state.db")) / 1e6
+        return True, f"backup {dst} ({size:.0f} MB, quick_check ok)"
+    except Exception as e:  # noqa: BLE001
+        return False, f"backup failed: {e}"
+
+
+def session_count():
+    import sqlite3
+    c = sqlite3.connect(f"file:{STATE_DB}?mode=ro", uri=True)
+    try:
+        return c.execute("select count(*) from sessions").fetchone()[0]
+    finally:
+        c.close()
+
+
+def check_prompt(prs, tags, sessions):
+    nums = ", ".join(f"#{p['number']}" for p, _ in prs)
+    titles = "; ".join(f"#{p['number']} {p['title']}" for p, _ in prs)
+    images = ", ".join(f"{n}:{t}" for n, t in sorted(tags.items())) or "(no image tag change)"
+    try:
+        pods = kubectl_json("-n", HERMES_NS, "get", "pods", "-l", "app=hermes-agent")["items"]
+        old_pod = ", ".join(f"{p['metadata']['name']} (started {p['status'].get('startTime')} UTC)" for p in pods)
+    except Exception as e:  # noqa: BLE001
+        old_pod = f"unknown (kubectl: {str(e)[:80]})"
+    hermes_bump = HERMES_IMAGE in tags
+    return f"""Read-only post-merge check. The daily Renovate auto-merge queued these Hermes-restarting PRs in AurimasNav/k8s-at-home: {titles}. /opt/data/coordination/merge_batch_when_idle.py merged them once every Hermes task was idle (a single PR directly, several as one batch PR), so the Hermes pod should have restarted exactly ONCE. Reply in English, Vilnius time (convert API UTC values), max 12 short lines. Change nothing: no GitHub writes, no kubectl writes, no cron changes. kubectl and gh are in /usr/local/sbin (export PATH=$PATH:/usr/local/sbin). Pipes into python are blocked in cron: write output to a file under /opt/data/cache/scratch first, then read it.
+
+Check:
+1. Merge: {nums} MERGED (`gh pr view <n> -R {REPO} --json state,mergedAt,mergeCommit`), and the tail of /opt/data/coordination/merge-batch.log for them. Argo app hermes-agent Synced/Healthy/Succeeded on that commit or newer (`kubectl -n argocd get application hermes-agent -o jsonpath='{{.status.sync.revision}} {{.status.sync.status}} {{.status.health.status}} {{.status.operationState.phase}}'`). If its sync Failed, quote the message first. Also list any other Argo app not Synced/Succeeded.
+2. One restart: the pod before was {old_pod or 'unknown'}. Since the merge, expect exactly one new ReplicaSet in namespace hermes-agent and exactly one `Received SIGTERM` line in /opt/data/logs/agent.log. New pod Running, restart count 0, every init container exited 0. Its images include: {images}.
+3. Init logs (`kubectl -n hermes-agent logs <pod> -c <name>` for each init container): no error. `hermes-patches` reports each diff as `applied` or `already in this image`; a "does not apply" WARNING means Hermes runs without that fix (say so first). `cad-venv` ends `ready in Ns`. `cron-sync` has no Traceback. `kubectl version` and `gh --version` run in the pod{"; `/opt/hermes/.venv/bin/hermes --version` shows " + tags[HERMES_IMAGE] if hermes_bump else ""}.
+4. Sessions: `python3 /opt/data/coordination/checks/sessions_count.py "<new pod start, YYYY-MM-DD HH:MM Vilnius>" {sessions}` says OK{" (if they dropped, say so first; the pre-merge copy is in /opt/data/backups/pre-" + tags[HERMES_IMAGE] + "-*)" if hermes_bump else ""}.
+5. Gateway and cron: the newest `Connected to Telegram` line in /opt/data/logs/agent.log is after the pod start, the home_assistant MCP connected, nothing new in /opt/data/logs/errors.log beyond old noise, and /opt/data/cron/jobs.json (read it with a scratch script) still has every recurring job enabled with a future next run.
+
+First line: ✅ or ⚠️ verdict. Then one line per step, and say what failed. Rollback: a PR reverting the merged commit, merged through /opt/data/coordination/merge_when_idle.py from an attended turn. Last two lines: **Next step:** ... and **Depends on:** ...
+"""
+
+
+def queue_hermes(deferred, stopped):
+    """Hand the Hermes-restarting PRs to merge_batch_when_idle.py (detached). Returns report lines."""
+    nums = ", ".join(f"#{p['number']}" for p, _ in deferred)
+    if stopped:
+        return [f"{nums}: RESULT: NOT MERGED — run stopped after {stopped}"]
+    script = os.path.join(COORD, "merge_batch_when_idle.py")
+    if not os.path.exists(script):
+        return [f"{nums}: RESULT: HELD FOR HUMAN — would restart the Hermes pod and {script} is missing"]
+    lines, ready, tags = [], [], {}
+    for pr, files in deferred:
+        t = new_tags(files)
+        if HERMES_IMAGE in t:
+            ok, detail = backup_state(t[HERMES_IMAGE])
+            lines.append(detail)
+            if not ok:
+                lines.append(f"#{pr['number']}: RESULT: HELD FOR HUMAN — Hermes image bump, but the state backup failed")
+                continue
+        tags.update(t)
+        ready.append((pr, files))
+    if not ready:
+        return lines
+    stamp = time.strftime("%Y%m%d-%H%M")
+    prompt_rel = f"checks/auto-renovate-{stamp}.prompt"
+    with open(os.path.join(COORD, prompt_rel), "w") as f:
+        f.write(check_prompt(ready, tags, session_count()))
+    args = []
+    for i, (pr, _) in enumerate(ready):
+        args += ["--pr", f"{pr['number']}:{QUEUE_THREAD}" + (f":{prompt_rel}" if i == 0 else "")]
+    # No real session id to exclude: the batch also waits for this job's own summary turn.
+    cmd = ["sh", "-c", f'sleep {QUEUE_DELAY}; exec "$0" "$@"', sys.executable, script,
+           "--session", "renovate-automerge", "--max-wait", str(QUEUE_MAX_WAIT)] + args
+    with open(os.path.join(COORD, f"merge-renovate-{stamp}.out"), "a") as out:
+        subprocess.Popen(cmd, cwd=COORD, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,  # noqa: S603
+                         start_new_session=True)
+    nums = ", ".join(f"#{p['number']}" for p, _ in ready)
+    lines.append(f"{nums}: RESULT: QUEUED — restarts Hermes; merged as one change once no other Hermes task "
+                 f"(chat or cron, this summary included) is running and the board has no HOLD, max {QUEUE_MAX_WAIT} min; "
+                 f"a post-merge check reports here ~12 min after the merge (log: {COORD}/merge-batch.log)")
+    return lines
+
+
 # ---------- main ----------
 
 def evaluate(pr, files, apps):
@@ -348,7 +481,7 @@ def evaluate(pr, files, apps):
     if comment_only(files):
         return "hold", "only a comment changed (vendored component: code must be updated by hand)"
     if restarts_hermes(files):
-        return "hold", "would restart the Hermes pod; merge it manually"
+        return "defer", "restarts the Hermes pod"
     return "merge", detail
 
 
@@ -384,6 +517,7 @@ def main():
     print(f"Open Renovate PRs: {len(prs)}")
     stopped = None
     merged_any = False
+    deferred = []
     for p in prs:
         num, title = p["number"], p["title"]
         print(f"\n## #{num} {title}")
@@ -406,6 +540,13 @@ def main():
                 continue
             action, reason = evaluate(pr, files, apps)
             before, t0 = {}, time.time()
+            if action == "defer" and not pr.get("merged"):
+                if args.dry_run:
+                    print("- RESULT: WOULD QUEUE — restarts Hermes; merged after this run once no other Hermes task is running")
+                else:
+                    deferred.append((pr, files))
+                    print("- restarts Hermes: queued for after this run (see the last section)")
+                continue
             if action != "merge":
                 if action == "rebase" and not args.dry_run and REBASE_UNCHECKED in (pr.get("body") or ""):
                     gh("PATCH", f"/repos/{REPO}/pulls/{num}", {"body": pr["body"].replace(REBASE_UNCHECKED, "- [x] <!-- rebase-check -->", 1)})
@@ -470,6 +611,11 @@ def main():
         except Exception as e:  # noqa: BLE001
             print(f"- RESULT: ERROR — {e}")
             stopped = stopped or f"error on #{num}"
+
+    if deferred:
+        print("\n## Hermes-restarting PRs (merged after this run)")
+        for ln in queue_hermes(deferred, stopped):
+            print(f"- {ln}")
 
     print("\n## Cluster after run")
     for ln in cluster_health():
