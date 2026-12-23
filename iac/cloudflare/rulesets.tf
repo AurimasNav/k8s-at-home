@@ -35,6 +35,10 @@ resource "cloudflare_ruleset" "cache" {
 #
 # starts_with on the host: http.host keeps the port the client sent, and Cloudflare also serves the
 # host on 8443, 2053, 2083, 2087 and 2096. With eq "ha.sync.lt" those ports would skip the rule.
+#
+# ends_with and the raw path: rules see a cleaned-up path, Home Assistant gets the original one.
+# /auth//../login_flow is /login_flow for the rule but /auth/login_flow for Home Assistant, so
+# comparing with the full path would let it through.
 resource "cloudflare_ruleset" "firewall_custom" {
   zone_id = local.zone_id
   name    = "default"
@@ -46,7 +50,7 @@ resource "cloudflare_ruleset" "firewall_custom" {
       description = "Home Assistant sign-in only from Lithuania"
       expression = join(" and ", [
         "starts_with(lower(http.host), \"ha.${var.zone_name}\")",
-        "(http.request.uri.path eq \"/auth/authorize\" or starts_with(http.request.uri.path, \"/auth/login_flow\"))",
+        "(ends_with(http.request.uri.path, \"/authorize\") or url_decode(raw.http.request.uri.path) contains \"/login_flow\")",
         "not (ip.src.country eq \"LT\")",
       ])
       action  = "block"
