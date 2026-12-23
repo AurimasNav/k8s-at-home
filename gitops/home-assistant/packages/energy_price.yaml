@@ -2,8 +2,9 @@
 
 # The energy stored at ESO, an estimate: the last reading (ESO's newest daily row, or
 # a number typed in by hand) minus what the house meter has taken from the grid since,
-# plus what it has fed in. Against 17 ESO readings (7 Nov - 22 Dec 2026) it was at most
-# 1.3 kWh off from one day to the next and 10 kWh off after 20 days.
+# plus what it has fed in. Checked against ESO's rows of 7 Nov - 22 Dec 2026: at most
+# 1.3 kWh off from one day to the next, 10 kWh off after 20 days (the rows of 29 Nov
+# and 1 Dec were about 30 kWh off, in opposite directions).
 # The Ignitis path of the eso integration only reports the balance as a statistic.
 input_number:
   net_metering_balance:
