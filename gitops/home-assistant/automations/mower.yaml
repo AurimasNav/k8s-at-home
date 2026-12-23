@@ -36,7 +36,7 @@
   triggers:
   - trigger: state
     entity_id: sensor.garden_luba_mnwybj2y_activity_mode
-    to: MODE_PAUSE
+    to: mode_pause
     for:
       minutes: 30
   - trigger: state
@@ -47,7 +47,7 @@
   conditions:
   - condition: state
     entity_id: sensor.garden_luba_mnwybj2y_activity_mode
-    state: MODE_PAUSE
+    state: mode_pause
     for:
       minutes: 30
   - condition: state
