@@ -19,6 +19,7 @@ resources:
 - ./grafana-game-reader.yaml
 - ./node-pressure.yaml
 - ./siuksliaveze.yaml
+- ./sync-and-certificates.yaml
 - ./httproute.yaml
 namespace: victoriametrics
 
