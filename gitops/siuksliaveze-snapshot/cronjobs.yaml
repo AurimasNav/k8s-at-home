@@ -14,8 +14,9 @@ kind: CronJob
 metadata:
   name: site-copies
 spec:
-  # 03:00 UTC, before the app's daily data run (04:17 UTC, daily-data below). A merged PR also
-  # starts a run.
+  # 03:00 UTC, before the app's daily data run (04:17 UTC, daily-data below). Each merged PR (one
+  # per site that changed) also starts a run; of several waiting, the app's workflow runs only the
+  # newest and shows the others as cancelled.
   schedule: "0 3 * * *"
   timeZone: Etc/UTC
   concurrencyPolicy: Forbid
@@ -35,9 +36,9 @@ spec:
         - action: Ignore
           onPodConditions:
           - type: DisruptionTarget
-      # 3 snapshot runs 10 minutes apart, then up to 40 minutes of checks: a PR per site that
-      # changed, all checked at once.
-      activeDeadlineSeconds: 5400
+      # 3 snapshot runs 10 minutes apart (up to 10 minutes each with sites down), then up to 40
+      # minutes of checks: a PR per site that changed, all checked at once.
+      activeDeadlineSeconds: 7200
       template:
         metadata:
           labels:
@@ -310,7 +311,7 @@ spec:
   # succeeded or is queued or running, so a day this can't start the run is made up by GitHub,
   # hours later. A start missed by more than 3 hours (07:17) is left to that fallback rather
   # than run next to it.
-  # After site-copies (03:00), whose merged PR also starts a run: on such a day both build, an
+  # After site-copies (03:00), whose merged PRs also start a run: on such a day both build, an
   # hour apart, so the daily run keeps one fixed time.
   schedule: "17 4 * * *"
   timeZone: Etc/UTC

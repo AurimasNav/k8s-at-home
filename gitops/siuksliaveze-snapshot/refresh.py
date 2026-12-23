@@ -11,7 +11,8 @@ for 30 days (the `known` job, `schedule_pipeline.known --prune`: pipeline/known-
    in pipeline/ (`python -m schedule_pipeline.snapshot --copies`, `--register`, or
    `schedule_pipeline.known --prune`). A run that fails is retried (--attempts, --retry-wait).
 2. If `git status --porcelain -- <the job's path>` is empty, stop (and close the job's PR if one
-   is still open: main already has that data).
+   is still open: main already has that data). `copies` closes the PR of each site that no longer
+   differs, also when others do.
 3. Otherwise commit the job's path to its bot branch, recreated from main on every run,
    force-push it, and open a PR unless one is open for that branch. `copies` does so for each
    site that changed, on a branch of its own (data/site-copies-kedainiu-r): the build tests
@@ -43,6 +44,7 @@ and is never printed.
 
 import argparse
 import base64
+import http.client
 import json
 import os
 import subprocess  # noqa: S404 - runs git and uv with fixed arguments
@@ -78,6 +80,8 @@ class Job(NamedTuple):
     # A PR for each folder of the path with this prefix (a site copy each), not one for all.
     folders: str = ""
 
+
+TITLE_OF_A_FOLDER = "Refresh the site copy {}"
 
 JOBS = {
     "copies": Job(
@@ -193,7 +197,9 @@ class Api:
                     status, raw = response.status, response.read()
             except urllib.error.HTTPError as error:
                 status, raw = error.code, error.read()
-            except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            # An OSError covers urllib's URLError and timeouts; an answer cut short is an
+            # http.client.HTTPException.
+            except (OSError, http.client.HTTPException) as error:
                 status, raw = 0, str(getattr(error, "reason", error)).encode()
             if status in ok or (status and status < 500):
                 break
@@ -275,22 +281,23 @@ def changes(repo: Path, job: Job) -> list[str]:
     return [line for line in status.splitlines() if line.strip()]
 
 
+def folder_of(job: Job, line: str) -> str | None:
+    """The folder of the job's (Job.folders) a changed file is in, from its `git status` line."""
+    parts = PurePosixPath(line[3:].strip('"')).parts
+    depth = len(PurePosixPath(job.path).parts)
+    return parts[depth] if len(parts) > depth + 1 and parts[depth].startswith(job.folders) else None
+
+
 def split(job: Job, changed: list[str]) -> list[Job]:
     """The job once for each folder of its path that changed (Job.folders), each with a branch and
-    a PR of its own; a change outside those folders is a Failure. Without folders, the job."""
+    a PR of its own. Without folders, the job."""
     if not job.folders:
-        return [job]
-    depth = len(PurePosixPath(job.path).parts)
-    folders: set[str] = set()
-    for line in changed:
-        parts = PurePosixPath(line[3:].strip('"')).parts
-        if len(parts) < depth + 2 or not parts[depth].startswith(job.folders):
-            raise Failure(f"a change outside the {job.folders}* folders of {job.path}: {line}")
-        folders.add(parts[depth])
+        return [job] if changed else []
+    folders = {folder_of(job, line) for line in changed} - {None}
     return [
         job._replace(
             branch=f"{job.branch}-{folder.removeprefix(job.folders)}",
-            title=f"Refresh the site copy {folder}",
+            title=TITLE_OF_A_FOLDER.format(folder),
             path=f"{job.path}/{folder}",
             folders="",
         )
@@ -392,14 +399,21 @@ def merge_as_they_pass(
 ) -> dict[int, Failure]:
     """Merges each PR of `opened` (number: head commit) once its required checks succeed; the
     failures of those whose checks failed or didn't finish in time, or that GitHub didn't merge.
-    One PR's failure doesn't stop the others."""
+    One PR's failure doesn't stop the others. Checks GitHub doesn't answer for are asked for again
+    until the time runs out."""
     deadline = time.monotonic() + timeout
     waiting, last = dict(opened), dict.fromkeys(opened, "")
     failures: dict[int, Failure] = {}
     while waiting:
         for number, sha in list(waiting.items()):
             try:
-                passed, summary = checks(api, sha)
+                try:
+                    passed, summary = checks(api, sha)
+                except Failure as error:
+                    if not unanswered(error) or time.monotonic() > deadline:
+                        raise
+                    print(f"PR #{number}: {error}; asking again", flush=True)
+                    continue
                 if summary != last[number]:
                     print(f"Checks of PR #{number} on {sha[:7]}: {summary}", flush=True)
                     last[number] = summary
@@ -435,9 +449,13 @@ def merge(api: Api, number: int, sha: str, pause: float = 15) -> None:
 
 def close_stale_prs(api: Api, job: Job, changed: list[Job], push_enabled: bool) -> None:
     """A PR still open for a branch of the job when main already has its data (none of `changed`
-    is for that branch) is out of date."""
+    is for that branch) is out of date. A site copy's PR is known by its branch and its title."""
     current = {part.branch for part in changed}
-    found = api.open_prs(f"{job.branch}-") if job.folders else [api.open_pr(job.branch)]
+    if job.folders:
+        title = TITLE_OF_A_FOLDER.format(job.folders)
+        found = [pr for pr in api.open_prs(f"{job.branch}-") if pr["title"].startswith(title)]
+    else:
+        found = [api.open_pr(job.branch)]
     for pr in found:
         if not pr or pr["head"]["ref"] in current:
             continue
@@ -556,12 +574,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Changed in {job.path}:", *changed, sep="\n  ", flush=True)
     else:
         print(f"No change in {job.path}.", flush=True)
-    parts = split(job, changed) if changed else []
-    if code == 0:  # with a failed run, an open PR may hold what this run couldn't take
-        close_stale_prs(api, job, parts, args.push)
+    parts = split(job, changed)
+    failures = [f"{job.module} {job.option} exited {code}"] if code else []
+    if job.folders:  # no PR takes these
+        failures += [
+            f"a change outside {job.path}/{job.folders}*: {line}" for line in changed if not folder_of(job, line)
+        ]
+    # With a failed run, an open PR may hold what this run couldn't take.
+    if code == 0 and (job.folders or not parts):
+        try:
+            close_stale_prs(api, job, parts, args.push)
+        except Failure as error:  # the new PRs are still opened
+            print(f"Closing stale PRs: {error}", flush=True)
+            failures.append(f"closing stale PRs: {error}")
 
     opened: dict[int, str] = {}
-    failures: list[str] = []
     paths: dict[int, str] = {}
     for part in parts:
         sha, files = commit(repo, part, base_sha, code)
@@ -581,7 +608,7 @@ def main(argv: list[str] | None = None) -> int:
     failures += [f"PR #{number} ({paths[number]}): {error}" for number, error in failed.items()]
     if failures:
         raise Failure("; ".join(failures))
-    return 1 if code else 0
+    return 0
 
 
 if __name__ == "__main__":
