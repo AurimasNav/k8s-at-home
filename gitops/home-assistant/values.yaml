@@ -105,8 +105,8 @@ configuration:
 # their Python packages, built in AurimasNav/home-assistant-image.
 # A restart needs neither GitHub nor PyPI. A startup step in the image copies the
 # integrations to /config/custom_components; Renovate there bumps Home Assistant
-# and the integrations, Renovate here bumps this tag. Private because two of the
-# integrations have no licence, so the pull uses ghcr-pull-secret (Doppler
+# and the integrations, Renovate here bumps this tag. Private because one of the
+# integrations (eso) has no licence, so the pull uses ghcr-pull-secret (Doppler
 # GHCR_PULL_SECRET, read:packages, same token as hairsera).
 image:
   repository: ghcr.io/aurimasnav/home-assistant-image
