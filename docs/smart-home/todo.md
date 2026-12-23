@@ -116,10 +116,11 @@ Open work, newest context first. Decisions live in [decisions/](decisions/).
       than watched by eye: 44 transitions over 8 days, median house load 4 min
       before vs after each start/stop, keeping the 19 with a quiet house on both
       sides. Median step 2014 W (stdev 219), minus the model's own 45 W pump
-      delta. Derivation is in the `packages/nibe.yaml` header. **Recheck in
-      winter** — the immersion heater read zero for the whole sample, so its
-      contribution is untested, and a colder brine temperature may shift the
-      compressor draw.
+      delta. Derivation is in the `packages/nibe.yaml` header. **Rechecked
+      2026-12-23:** 1970 W is right for hot water only; space heating draws
+      **1320 W** (19 quiet transitions at 29–34 °C supply), so the model now
+      uses one figure per job. The immersion heater's contribution is still
+      untested.
 - [ ] **Consider real metering** instead of the estimate: a Shelly EM on the
       pump's breaker (local push, no cloud, Matter not needed — Shelly has no
       Matter-over-Thread and does not plan to), or NIBE's own pulse energy meter

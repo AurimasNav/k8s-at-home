@@ -490,14 +490,19 @@ views:
     title: About the electricity figures
     content: |
       The F1245 does not meter itself — nothing in its protocol reports what the
-      compressor draws — so these two are **modelled, not measured**: a flat
-      1970 W whenever the compressor is running, plus the immersion heater's own
-      reported kW, plus a little for the circulation pumps.
+      compressor draws — so these two are **modelled, not measured**: 1320 W
+      while the compressor heats the floors, 1970 W while it makes hot water,
+      plus the immersion heater's own reported kW, plus a little for the
+      circulation pumps.
 
-      That is a reasonable shape because the compressor runs at one fixed speed.
-      The 1970 W comes from the jump in *House load* at quiet compressor starts
-      and stops (August 2026, see `packages/nibe.yaml`); redo that check if the
-      pump is serviced or the figures drift from the bill.
+      The compressor runs at one fixed speed but draws more the hotter the water
+      it makes, hence two figures. Both come from the jump in *House load* at
+      quiet compressor starts and stops (hot water in August 2026, heating in
+      December 2026, see `packages/nibe.yaml`); redo that check if the pump is
+      serviced or the figures drift from the bill.
+
+      Until late December 2026 heating was counted at the hot-water figure too,
+      so older heating kWh read almost half too high. Hot water was right.
 
       Real measurement, if you want it: a clamp meter on the pump's circuit (a
       Shelly EM on its breaker is the least invasive) reports true watts and
@@ -1062,8 +1067,11 @@ views:
       loops (1–4).
 
       **Electricity and cost** are estimates. The F1245 doesn't meter itself,
-      so the kWh come from a model: 1970 W while the compressor runs, plus the
-      immersion heater and the pumps (see the Heat pump view). *Paid* prices
+      so the kWh come from a model: 1320 W while the compressor heats the
+      floors, 1970 W while it makes hot water, plus the immersion heater and the
+      pumps (see the Heat pump view). Until late December 2026 heating was
+      counted at 1970 W too, so older heating kWh and costs read almost half too
+      high; don't compare a curve change across that date. *Paid* prices
       each kWh at what a grid kWh cost at that moment: ESO's take-back fee
       ({{ states('sensor.eso_take_back_fee') }} EUR now) while the net-metering
       bank holds energy, the full plan price once it is empty. *Plan price* uses
