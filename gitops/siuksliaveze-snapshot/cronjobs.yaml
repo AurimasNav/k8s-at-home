@@ -35,7 +35,8 @@ spec:
         - action: Ignore
           onPodConditions:
           - type: DisruptionTarget
-      # 3 snapshot runs 10 minutes apart, then up to 25 minutes of checks.
+      # 3 snapshot runs 10 minutes apart, then up to 40 minutes of checks: a PR per site that
+      # changed, all checked at once.
       activeDeadlineSeconds: 5400
       template:
         metadata:
@@ -56,7 +57,7 @@ spec:
           - name: refresh
             image: ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie
             command: ["python3", "/etc/siuksliaveze-snapshot/refresh.py", "copies", "--push",
-                      "--attempts", "3", "--retry-wait", "600"]
+                      "--attempts", "3", "--retry-wait", "600", "--wait-minutes", "40"]
             env:
             - name: HOME
               value: /tmp

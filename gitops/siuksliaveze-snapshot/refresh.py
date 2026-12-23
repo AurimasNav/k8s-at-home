@@ -13,10 +13,13 @@ for 30 days (the `known` job, `schedule_pipeline.known --prune`: pipeline/known-
 2. If `git status --porcelain -- <the job's path>` is empty, stop (and close the job's PR if one
    is still open: main already has that data).
 3. Otherwise commit the job's path to its bot branch, recreated from main on every run,
-   force-push it, and open a PR unless one is open for that branch.
-4. Wait up to --wait-minutes for the head commit's `check` and `build` check runs (main's
-   required checks). When both succeed, merge the PR with a merge commit. If either fails or
-   they time out, leave the PR open and exit 1, so the Job fails (KubeJobFailed).
+   force-push it, and open a PR unless one is open for that branch. `copies` does so for each
+   site that changed, on a branch of its own (data/site-copies-kedainiu-r): the build tests
+   every copy, so in one PR a site whose new files can't be read yet would hold back the others'.
+4. Wait up to --wait-minutes for the head commits' `check` and `build` check runs (main's
+   required checks). As soon as both succeed for a PR, merge it with a merge commit. If either
+   fails for one, or they time out, leave that PR open, still merge the others, and exit 1 at the
+   end naming it, so the Job fails (KubeJobFailed).
 
 If the last attempt fails, what it did save is still committed (each copy and each
 municipality's snapshot is saved whole; `known --prune` writes its file only when it succeeds),
@@ -49,7 +52,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 REPO = "AurimasNav/atlieku-surinkimo-grafikas"
@@ -72,6 +75,8 @@ class Job(NamedTuple):
     why: str
     module: str = "schedule_pipeline.snapshot"
     path: str = DATA  # what the job may change and commit
+    # A PR for each folder of the path with this prefix (a site copy each), not one for all.
+    folders: str = ""
 
 
 JOBS = {
@@ -82,6 +87,7 @@ JOBS = {
         "Refresh the copies of the sites that refuse GitHub's runners",
         "the sites listed in `snapshot.site_copies()` refuse GitHub's runners, so their data is "
         "taken from there",
+        folders="schedules-",
     ),
     "register": Job(
         "address-register",
@@ -198,6 +204,15 @@ class Api:
             raise error
         return status, (json.loads(raw) if raw.strip() else None)
 
+    def open_prs(self, prefix: str) -> list[dict]:
+        """The open PRs of the repository's own branches that start with `prefix`."""
+        query = urllib.parse.urlencode({"state": "open", "base": BASE, "per_page": 100})
+        _, pulls = self.call("GET", f"/repos/{REPO}/pulls?{query}")
+        return [
+            pr for pr in pulls
+            if pr["head"]["ref"].startswith(prefix) and (pr["head"]["repo"] or {}).get("full_name") == REPO
+        ]
+
     def open_pr(self, branch: str) -> dict | None:
         owner = REPO.split("/")[0]
         query = urllib.parse.urlencode({"state": "open", "head": f"{owner}:{branch}", "base": BASE})
@@ -260,9 +275,33 @@ def changes(repo: Path, job: Job) -> list[str]:
     return [line for line in status.splitlines() if line.strip()]
 
 
-def commit(repo: Path, job: Job, snapshot_code: int) -> tuple[str, list[str]]:
-    """Commits the job's path on its branch; (commit SHA, "M path" lines)."""
-    run(git("switch", "--force-create", job.branch), cwd=repo)
+def split(job: Job, changed: list[str]) -> list[Job]:
+    """The job once for each folder of its path that changed (Job.folders), each with a branch and
+    a PR of its own; a change outside those folders is a Failure. Without folders, the job."""
+    if not job.folders:
+        return [job]
+    depth = len(PurePosixPath(job.path).parts)
+    folders: set[str] = set()
+    for line in changed:
+        parts = PurePosixPath(line[3:].strip('"')).parts
+        if len(parts) < depth + 2 or not parts[depth].startswith(job.folders):
+            raise Failure(f"a change outside the {job.folders}* folders of {job.path}: {line}")
+        folders.add(parts[depth])
+    return [
+        job._replace(
+            branch=f"{job.branch}-{folder.removeprefix(job.folders)}",
+            title=f"Refresh the site copy {folder}",
+            path=f"{job.path}/{folder}",
+            folders="",
+        )
+        for folder in sorted(folders)
+    ]
+
+
+def commit(repo: Path, job: Job, base_sha: str, snapshot_code: int) -> tuple[str, list[str]]:
+    """Commits the job's path on its branch, made from main; (commit SHA, "M path" lines). The
+    other changes stay in the work tree for the next branch."""
+    run(git("switch", "--force-create", job.branch, base_sha), cwd=repo)
     run(git("add", "--all", "--", job.path), cwd=repo)
     files = output(git("diff", "--cached", "--name-status", "--", job.path), cwd=repo).splitlines()
     body = f"Made by the {job.cronjob} CronJob in k8s-at-home (gitops/siuksliaveze-snapshot)."
@@ -335,29 +374,49 @@ def ensure_pr(api: Api, job: Job, body: str) -> int:
     return pr["number"]
 
 
-def wait_for_checks(api: Api, sha: str, timeout: float, poll: float = POLL_SECONDS) -> None:
-    """Returns when every required check succeeded on `sha`; Failure if one fails or time runs
-    out."""
+def checks(api: Api, sha: str) -> tuple[bool, str]:
+    """Whether every required check succeeded on `sha`, and their states; Failure if one failed."""
+    runs = api.check_runs(sha)
+    states = {name: runs[name]["conclusion"] or runs[name]["status"] if name in runs else "not started"
+              for name in REQUIRED_CHECKS}
+    failed = [name for name in REQUIRED_CHECKS if name in runs and runs[name]["conclusion"] in FAILED]
+    if failed:
+        urls = ", ".join(runs[name]["html_url"] for name in failed)
+        raise Failure(f"{', '.join(failed)} failed on {sha[:7]} ({urls}); the PR stays open")
+    summary = ", ".join(f"{name}: {state}" for name, state in states.items())
+    return all(states[name] == "success" for name in REQUIRED_CHECKS), summary
+
+
+def merge_as_they_pass(
+    api: Api, opened: dict[int, str], timeout: float, poll: float = POLL_SECONDS
+) -> dict[int, Failure]:
+    """Merges each PR of `opened` (number: head commit) once its required checks succeed; the
+    failures of those whose checks failed or didn't finish in time, or that GitHub didn't merge.
+    One PR's failure doesn't stop the others."""
     deadline = time.monotonic() + timeout
-    last = ""
-    while True:
-        runs = api.check_runs(sha)
-        states = {name: runs[name]["conclusion"] or runs[name]["status"] if name in runs else "not started"
-                  for name in REQUIRED_CHECKS}
-        summary = ", ".join(f"{name}: {state}" for name, state in states.items())
-        if summary != last:
-            print(f"Checks on {sha[:7]}: {summary}", flush=True)
-            last = summary
-        failed = [name for name in REQUIRED_CHECKS if name in runs and runs[name]["conclusion"] in FAILED]
-        if failed:
-            urls = ", ".join(runs[name]["html_url"] for name in failed)
-            raise Failure(f"{', '.join(failed)} failed on {sha[:7]} ({urls}); the PR stays open")
-        if all(states[name] == "success" for name in REQUIRED_CHECKS):
-            return
-        if time.monotonic() > deadline:
-            raise Failure(f"the checks didn't finish in time ({summary}); the PR stays open")
-        # Without the token GitHub allows 60 requests an hour.
-        time.sleep(max(poll, 60) if api.public_checks else poll)
+    waiting, last = dict(opened), dict.fromkeys(opened, "")
+    failures: dict[int, Failure] = {}
+    while waiting:
+        for number, sha in list(waiting.items()):
+            try:
+                passed, summary = checks(api, sha)
+                if summary != last[number]:
+                    print(f"Checks of PR #{number} on {sha[:7]}: {summary}", flush=True)
+                    last[number] = summary
+                if passed:
+                    merge(api, number, sha, min(15, poll))
+                elif time.monotonic() > deadline:
+                    raise Failure(f"the checks didn't finish in time ({summary}); the PR stays open")
+                else:
+                    continue
+            except Failure as error:
+                print(f"PR #{number}: {error}", flush=True)
+                failures[number] = error
+            del waiting[number]
+        if waiting:
+            # Without the token GitHub allows 60 requests an hour.
+            time.sleep(max(poll, 60 * len(waiting)) if api.public_checks else poll)
+    return failures
 
 
 def merge(api: Api, number: int, sha: str, pause: float = 15) -> None:
@@ -374,21 +433,25 @@ def merge(api: Api, number: int, sha: str, pause: float = 15) -> None:
             time.sleep(pause)
 
 
-def close_stale_pr(api: Api, job: Job, push_enabled: bool) -> None:
-    """A PR still open for the branch when main already has the data is out of date."""
-    pr = api.open_pr(job.branch)
-    if not pr:
-        return
-    if not push_enabled:
-        print(f"Dry run: would close PR #{pr['number']}, main already has this data.", flush=True)
-        return
-    api.call(
-        "POST", f"/repos/{REPO}/issues/{pr['number']}/comments",
-        {"body": f"The `{job.cronjob}` CronJob found no change against `{BASE}`: closing."},
-    )
-    api.call("PATCH", f"/repos/{REPO}/pulls/{pr['number']}", {"state": "closed"})
-    api.call("DELETE", f"/repos/{REPO}/git/refs/heads/{job.branch}", ok=(204, 422))
-    print(f"Closed PR #{pr['number']}: main already has this data.", flush=True)
+def close_stale_prs(api: Api, job: Job, changed: list[Job], push_enabled: bool) -> None:
+    """A PR still open for a branch of the job when main already has its data (none of `changed`
+    is for that branch) is out of date."""
+    current = {part.branch for part in changed}
+    found = api.open_prs(f"{job.branch}-") if job.folders else [api.open_pr(job.branch)]
+    for pr in found:
+        if not pr or pr["head"]["ref"] in current:
+            continue
+        number, branch = pr["number"], pr["head"]["ref"]
+        if not push_enabled:
+            print(f"Dry run: would close PR #{number}, main already has this data.", flush=True)
+            continue
+        api.call(
+            "POST", f"/repos/{REPO}/issues/{number}/comments",
+            {"body": f"The `{job.cronjob}` CronJob found no change against `{BASE}`: closing."},
+        )
+        api.call("PATCH", f"/repos/{REPO}/pulls/{number}", {"state": "closed"})
+        api.call("DELETE", f"/repos/{REPO}/git/refs/heads/{branch}", ok=(204, 422))
+        print(f"Closed PR #{number}: main already has this data.", flush=True)
 
 
 def daily_runs(api: Api, since: datetime) -> list[dict]:
@@ -489,22 +552,35 @@ def main(argv: list[str] | None = None) -> int:
     base_sha = output(git("rev-parse", "HEAD"), cwd=repo).strip()
     code = snapshot(repo, job, args.attempts, args.retry_wait)
     changed = changes(repo, job)
-    if not changed:
+    if changed:
+        print(f"Changed in {job.path}:", *changed, sep="\n  ", flush=True)
+    else:
         print(f"No change in {job.path}.", flush=True)
-        if code == 0:  # with a failed run, an open PR may hold what this run couldn't take
-            close_stale_pr(api, job, args.push)
-        return 1 if code else 0
-    print(f"Changed in {job.path}:", *changed, sep="\n  ", flush=True)
+    parts = split(job, changed) if changed else []
+    if code == 0:  # with a failed run, an open PR may hold what this run couldn't take
+        close_stale_prs(api, job, parts, args.push)
 
-    sha, files = commit(repo, job, code)
-    body = pr_body(job, base_sha, files, code)
-    if not args.push:
-        print(f"Dry run: would push {sha[:7]} to {job.branch} and open or update a PR:\n\n{body}", flush=True)
-        return 1 if code else 0
-    push(repo, job.branch)
-    number = ensure_pr(api, job, body)
-    wait_for_checks(api, sha, args.wait_minutes * 60, args.poll_seconds)
-    merge(api, number, sha, min(15, args.poll_seconds))
+    opened: dict[int, str] = {}
+    failures: list[str] = []
+    paths: dict[int, str] = {}
+    for part in parts:
+        sha, files = commit(repo, part, base_sha, code)
+        body = pr_body(part, base_sha, files, code)
+        if not args.push:
+            print(f"Dry run: would push {sha[:7]} to {part.branch} and open or update a PR:\n\n{body}", flush=True)
+            continue
+        try:
+            push(repo, part.branch)
+            number = ensure_pr(api, part, body)
+        except Failure as error:  # the other sites' PRs are still opened
+            print(f"{part.path}: {error}", flush=True)
+            failures.append(f"{part.path}: {error}")
+            continue
+        opened[number], paths[number] = sha, part.path
+    failed = merge_as_they_pass(api, opened, args.wait_minutes * 60, args.poll_seconds)
+    failures += [f"PR #{number} ({paths[number]}): {error}" for number, error in failed.items()]
+    if failures:
+        raise Failure("; ".join(failures))
     return 1 if code else 0
 
 
