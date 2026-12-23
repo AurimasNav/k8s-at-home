@@ -9,7 +9,9 @@ metadata:
   annotations:
     k8up.io/backup: "false"
     # Never deleted by a sync, not even when a revert takes it out of git: it is the live database.
+    # IgnoreExtraneous: after such a revert the app must not count it as a difference and sync forever.
     argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
 spec:
   accessModes:
   - ReadWriteOnce
