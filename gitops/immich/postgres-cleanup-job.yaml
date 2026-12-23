@@ -1,0 +1,57 @@
+# Deletes the copy of the PostgreSQL 17 files that the move to 19 left on the database volume
+# (17.bak, about 470 MB on the system disk). Runs after the sync, only while 19 is in use, and does
+# nothing when they are gone. Remove this file once it has run.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: immich-postgres-cleanup
+  labels:
+    app: immich-postgres-cleanup
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app: immich-postgres-cleanup
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+      - name: cleanup
+        image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3
+        command:
+        - bash
+        - -euc
+        - |
+          cd /data
+          [[ $(cat 19/PG_VERSION) == 19 && -s 19/postmaster.pid ]] || { echo "PostgreSQL 19 is not running on this volume" >&2; exit 1; }
+          du -sh -- * | sort -k2
+          rm -rf 17.bak 17.source
+          ls
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 128Mi
+        # The files' owner.
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 999
+          runAsGroup: 999
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+        volumeMounts:
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: immich-postgres-19

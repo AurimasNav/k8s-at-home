@@ -12,6 +12,7 @@ resources:
 - ./prepare-library-job.yaml
 - ./library-pv.yaml
 - ./postgres.yaml
+- ./postgres-cleanup-job.yaml
 - ./valkey.yaml
 - ./machine-learning.yaml
 - ./server.yaml
@@ -27,9 +28,6 @@ configMapGenerator:
 - name: immich-plex-refresh
   files:
   - refresh.py=plex-refresh/refresh.py
-- name: immich-postgres-upgrade
-  files:
-  - upgrade.sh=postgres-upgrade/upgrade.sh
 
 images:
 - name: python
