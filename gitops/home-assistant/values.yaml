@@ -102,7 +102,7 @@ configuration:
         sign_in_alert: !include package_sign_in_alert.yaml
 # Our image: the official Home Assistant image plus every custom integration
 # (bambu_lab, bhyve, byd_vehicle, eso, hikvision_bridge, mammotion, petkit) and
-# their Python packages, built in the private repo AurimasNav/home-assistant-image.
+# their Python packages, built in AurimasNav/home-assistant-image.
 # A restart needs neither GitHub nor PyPI. A startup step in the image copies the
 # integrations to /config/custom_components; Renovate there bumps Home Assistant
 # and the integrations, Renovate here bumps this tag. Private because two of the
