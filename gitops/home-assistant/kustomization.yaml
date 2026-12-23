@@ -80,6 +80,14 @@ configMapGenerator:
 - name: ha-robot-vacuum-package
   files:
   - packages/robot_vacuum.yaml
+# package: one message when a device connection (ACs, heat pump, charger, recorder, car) is lost
+- name: ha-device-connections-package
+  files:
+  - packages/device_connections.yaml
+# package: a message for every failed sign-in to Home Assistant
+- name: ha-sign-in-alert-package
+  files:
+  - packages/sign_in_alert.yaml
 - name: ha-energy-dashboard
   files:
   - dashboards/energy.yaml

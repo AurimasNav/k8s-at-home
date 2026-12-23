@@ -1,0 +1,148 @@
+# Warns when Home Assistant has lost a device connection. An integration that
+# fails to set up (every restart is a chance for that) gives up quietly: its
+# entities stay unavailable and nothing says so.
+#
+# sensor.lost_device_connections checks one telling entity per connection every
+# 5 minutes and remembers in its attributes, across restarts:
+#   gone_since: connection -> when it was first seen gone (timestamp)
+#   overdue:    connection -> text, for those gone longer than their limit
+#   told:       the connections a message was sent about
+# `for:` timers would start over at every restart. For 10 minutes after a start
+# nothing is judged, because entities are still loading then.
+# Gone = unavailable, unknown or missing (states() gives "unknown" for an entity
+# that doesn't exist).
+#
+# The car's limit is 7 days: it's checked rarely and isn't urgent. A sleeping car
+# keeps its last values; the longest real gap so far was 11 days (Nov 2026).
+# The Flexit has its own watchdog in automations/flexit.yaml.
+
+template:
+- triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: time_pattern
+    minutes: /5
+  - trigger: event
+    event_type: device_connections_told
+  variables:
+    watched:
+    - name: Air conditioners
+      entities:
+      - climate.ac_living_room
+      - climate.ac_bedroom
+      - climate.ac_gaming
+      hours: 1
+      text: no data for over an hour. Try reloading SmartThings in Settings > Devices & services.
+    - name: Heat pump
+      entities:
+      - sensor.alarm_45001
+      hours: 1
+      text: >-
+        no data for over an hour, so its alarms can't reach
+        you. Try reloading Nibe Heat Pump in Settings > Devices & services.
+    - name: EV charger
+      entities:
+      - sensor.charger_status
+      hours: 1
+      text: no data for over an hour. Check that the iHomeManager is online.
+    - name: Camera recorder
+      entities:
+      - sensor.network_video_recorder_memory_use
+      hours: 1
+      text: >-
+        no data for over an hour, so camera alerts can't reach
+        you. Try reloading Hikvision Bridge in Settings > Devices & services.
+    - name: Car
+      entities:
+      - sensor.byd_atto_2_battery_level
+      hours: 168
+      text: no data for 7 days. Not urgent. Try reloading BYD Vehicle in Settings > Devices & services.
+    ts: "{{ now().timestamp() | round(0) }}"
+    started: >-
+      {{ ts if trigger.platform == 'homeassistant'
+         else state_attr('sensor.lost_device_connections', 'started') | float(0) }}
+    starting: "{{ ts - started < 600 }}"
+    gone_before: "{{ state_attr('sensor.lost_device_connections', 'gone_since') or {} }}"
+    gone_now: >-
+      {% set ns = namespace(gone=[]) %}
+      {% for w in watched
+         if w.entities | map('states') | select('in', ['unavailable', 'unknown']) | list %}
+        {% set ns.gone = ns.gone + [(w.name, gone_before.get(w.name, ts))] %}
+      {% endfor %}
+      {{ dict(ns.gone) }}
+    overdue_now: >-
+      {% set ns = namespace(overdue=[]) %}
+      {% for w in watched if w.name in gone_now and ts - gone_now[w.name] >= w.hours * 3600 %}
+        {% set ns.overdue = ns.overdue + [(w.name, w.text)] %}
+      {% endfor %}
+      {{ dict(ns.overdue) }}
+    gone: "{{ gone_before if starting else gone_now }}"
+    overdue: >-
+      {{ (state_attr('sensor.lost_device_connections', 'overdue') or {}) if starting
+         else overdue_now }}
+    told: >-
+      {{ trigger.event.data.told if trigger.platform == 'event'
+         else (state_attr('sensor.lost_device_connections', 'told') or []) }}
+  sensor:
+  - name: Lost device connections
+    unique_id: lost_device_connections
+    icon: mdi:lan-disconnect
+    state: "{{ overdue | count }}"
+    attributes:
+      started: "{{ started }}"
+      gone_since: "{{ gone }}"
+      overdue: "{{ overdue }}"
+      told: "{{ told }}"
+
+automation:
+# One message when a connection goes overdue and one when it's back, however many
+# entities it has and however often Home Assistant restarts meanwhile. A message
+# that couldn't be sent (no internet) is tried again at the next check.
+- id: device_connection_lost_or_back
+  alias: Connections - device connection lost or back
+  triggers:
+  # half a minute after the sensor's check
+  - trigger: time_pattern
+    minutes: /5
+    seconds: 30
+  conditions:
+  - condition: template
+    value_template: >-
+      {{ states('sensor.lost_device_connections') | is_number
+         and now().timestamp() - state_attr('sensor.lost_device_connections', 'started') | float(0) >= 600
+         and (state_attr('sensor.lost_device_connections', 'overdue') or {}) | list | sort
+             != (state_attr('sensor.lost_device_connections', 'told') or []) | sort }}
+  actions:
+  - variables:
+      overdue: "{{ state_attr('sensor.lost_device_connections', 'overdue') or {} }}"
+      told: "{{ state_attr('sensor.lost_device_connections', 'told') or [] }}"
+      lost: "{{ overdue | reject('in', told) | list }}"
+      back: "{{ told | reject('in', overdue) | list }}"
+  - if:
+    - condition: template
+      value_template: "{{ lost | count > 0 }}"
+    then:
+    - action: notify.send_message
+      target:
+        entity_id: notify.xiaomi
+      data:
+        title: Home Assistant lost a connection
+        message: >-
+          {% for name in lost %}{{ name }}: {{ overdue[name] }}{{ '' if loop.last else ' ' }}{% endfor %}
+    - event: device_connections_told
+      event_data:
+        told: "{{ told + lost }}"
+  - if:
+    - condition: template
+      value_template: "{{ back | count > 0 }}"
+    then:
+    - action: notify.send_message
+      target:
+        entity_id: notify.xiaomi
+      data:
+        title: Connection back
+        message: "{{ back | join(', ') }}: working again in Home Assistant."
+    - event: device_connections_told
+      event_data:
+        told: "{{ overdue | list }}"
+  mode: single

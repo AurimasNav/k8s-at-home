@@ -1,0 +1,92 @@
+# Tells Aurimas when someone fails to sign in to Home Assistant. Nobody is blocked:
+# at home every phone reaches ha.sync.lt from the house's one public address, so three
+# typos would lock the whole family out.
+#
+# Home Assistant logs every refused request as "Login attempt or request with invalid
+# authentication", also an expired token. Only the sign-in page's own path counts here:
+# a wrong user name, password or code (or a sign-in page left open too long).
+# sensor.failed_sign_ins counts them per address in windows of 10 minutes. A window
+# gives one notification: sent at the first failure, replaced after 10 minutes if there
+# were more. So guessing can't flood the phone.
+
+system_log:
+  # every warning in the log as an event; the only place with the requested path
+  fire_event: true
+
+template:
+- triggers:
+  - trigger: event
+    event_type: system_log_event
+    event_data:
+      name: homeassistant.components.http.ban
+  variables:
+    # anchored at the start: the browser name at the end is the visitor's own text
+    address: >-
+      {{ trigger.event.data.message | first
+         | regex_findall("^Login attempt or request with invalid authentication from \\S+ "
+             "\\(([0-9A-Fa-f:.]+)\\)\\. Requested URL: '/auth/login_flow")
+         | first | default('') }}
+    ts: "{{ now().timestamp() }}"
+    before: "{{ state_attr('sensor.failed_sign_ins', 'since') | float(0) }}"
+    same_window: "{{ ts - before < 600 }}"
+    since: "{{ before if same_window else ts }}"
+    addresses: >-
+      {% set old = (state_attr('sensor.failed_sign_ins', 'addresses') or {}) if same_window else {} %}
+      {{ dict(old, **{address: old.get(address, 0) + 1}) }}
+  conditions:
+  - condition: template
+    value_template: "{{ address != '' }}"
+  sensor:
+  - name: Failed sign-ins
+    unique_id: failed_sign_ins
+    icon: mdi:account-lock
+    state: "{{ addresses.values() | sum }}"
+    attributes:
+      since: "{{ since }}"
+      addresses: "{{ addresses }}"
+
+automation:
+- id: failed_sign_in_alert
+  alias: Security - failed sign-in to Home Assistant
+  triggers:
+  - trigger: state
+    entity_id: sensor.failed_sign_ins
+    attribute: since
+  conditions:
+  # a new window, not the old one restored after a restart
+  - condition: template
+    value_template: >-
+      {{ now().timestamp() - state_attr('sensor.failed_sign_ins', 'since') | float(0) < 60 }}
+  actions:
+  - action: notify.mobile_app_xiaomi
+    data: &message
+      title: Failed sign-in to Home Assistant
+      message: >-
+        {% set house = integration_entities('upnp') | select('search', 'external_ip')
+             | map('states') | first | default('') %}
+        {% set found = state_attr('sensor.failed_sign_ins', 'addresses') or {} %}
+        {% set ns = namespace(text=[]) %}
+        {% for address, times in (found.items() | list)[:5] %}
+          {% set where = "a device on the home network" if address.startswith('192.168.')
+               else 'the server itself' if address.startswith('10.')
+               else "the house's own address, so someone at home" if address == house
+               else 'not the house' if '.' in house else 'outside address' %}
+          {% set ns.text = ns.text + [times ~ 'x from ' ~ address ~ ' (' ~ where ~ ')'] %}
+        {% endfor %}
+        {{ ns.text | join(', ') }}{{ ' and more addresses' if found | count > 5 else '' }},
+        {{ state_attr('sensor.failed_sign_ins', 'since') | timestamp_custom('%H:%M') }}{{
+        '-' ~ now().strftime('%H:%M') if states('sensor.failed_sign_ins') | int(0) > 1 else '' }}.
+        If it wasn't one of you, tell Hermes.
+      data:
+        tag: failed-sign-in
+        alert_once: true
+    continue_on_error: true
+  # just under the window's 10 minutes, before a new one can replace the counts
+  - delay:
+      seconds: 595
+  - condition: numeric_state
+    entity_id: sensor.failed_sign_ins
+    above: 1
+  - action: notify.mobile_app_xiaomi
+    data: *message
+  mode: queued
