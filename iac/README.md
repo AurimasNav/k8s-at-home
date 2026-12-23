@@ -5,7 +5,7 @@ Decision record: [docs/decisions/0003-iac-opentofu-cloudflare.md](../docs/decisi
 
 | Stack | Manages | State key |
 |---|---|---|
-| [`cloudflare/`](cloudflare/) | `sync.lt` zone (DNS, settings, cache rules), Cloudflare Tunnel `k3s`, account API tokens, and the Doppler keys for tokens the cluster uses | `cloudflare/terraform.tfstate` |
+| [`cloudflare/`](cloudflare/) | `sync.lt` zone (DNS, settings, cache and firewall rules), Cloudflare Tunnel `k3s`, account API tokens, and the Doppler keys for tokens the cluster uses | `cloudflare/terraform.tfstate` |
 
 ## Layout
 
@@ -25,7 +25,7 @@ iac/
     ├── account-token-*.tf    each token's permissions, by name
     ├── tunnel.tf             Cloudflare Tunnel "k3s" + its ingress rules (gitops/cloudflared)
     ├── zone_settings.tf      zone settings (act on proxied/tunnel traffic only)
-    ├── rulesets.tf           cache rules (nothing is cached at the edge)
+    ├── rulesets.tf           cache rules (nothing is cached at the edge), firewall rules (Home Assistant sign-in)
     ├── doppler.tf            token values written to Doppler for the cluster
     ├── dns.tf                sync.lt records (apex A + CNAMEs)
     ├── imports.tf            one-time adoption of existing resources (only while adopting)
