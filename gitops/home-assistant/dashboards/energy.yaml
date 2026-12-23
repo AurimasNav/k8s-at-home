@@ -286,22 +286,6 @@ views:
     - entity: sensor.total_exported_energy
       name: Inverter
 
-  - type: conditional
-    conditions:
-    - condition: state
-      entity: binary_sensor.net_metering_balance_out_of_date
-      state: "on"
-    card:
-      type: markdown
-      content: |
-        {% set at = state_attr('input_datetime.net_metering_balance_as_of', 'timestamp') | float(0) %}
-        <ha-alert alert-type="warning" title="The ESO balance is {{ ((now().timestamp() - at) / 86400) | int }} days old">
-        {{ states('input_number.net_metering_balance') | float(0) | round(0) }} kWh is what was
-        stored on {{ at | timestamp_custom('%-d %B') }}. Power bought or sold since then isn't
-        counted, so <b>Grid kWh costs now</b> may be wrong. Look the balance up on ESO's website
-        and type it in below, at <b>Stored at ESO</b>.
-        </ha-alert>
-
   - type: entities
     title: Price and net-metering balance
     entities:
@@ -312,10 +296,10 @@ views:
     - entity: sensor.nord_pool_lt_current_price
       name: Nord Pool LT (excl. VAT)
     - entity: input_number.net_metering_balance
-      name: Stored at ESO (net metering)
+      name: Stored at ESO (estimate)
     - type: simple-entity
       entity: input_datetime.net_metering_balance_as_of
-      name: Stored balance is from
+      name: Last reading
 
   - type: history-graph
     title: Price over 48 h
@@ -337,9 +321,12 @@ views:
       kWh. While the ESO balance (energy exported earlier and stored on the
       grid) is above zero, an imported kWh is taken back from it and costs
       only ESO's take-back fee, {{ states('sensor.eso_take_back_fee') }} EUR/kWh. Once
-      the balance runs out it costs the plan price. The balance is copied from the
-      ESO data at 11:00 and 15:00, if that data is at most 4 days old; otherwise it
-      has to be typed in above.
+      the balance runs out it costs the plan price.
+
+      **Stored at ESO** is an estimate: the last reading, minus what the house meter
+      has taken from the grid since, plus what it has fed in (within about 1% of what
+      goes through the meter). A reading is ESO's own daily number, copied at 11:00
+      and 15:00 if it's at most 4 days old, or a number typed in above.
 
       **Monthly fees** of 3.00 EUR (ESO) + 1.36 EUR (Ignitis) are not in the
       Energy dashboard's cost, which only counts per-kWh prices.

@@ -84,6 +84,10 @@ configMapGenerator:
 - name: ha-device-connections-package
   files:
   - packages/device_connections.yaml
+# package: a message for every failed sign-in to Home Assistant
+- name: ha-sign-in-alert-package
+  files:
+  - packages/sign_in_alert.yaml
 - name: ha-energy-dashboard
   files:
   - dashboards/energy.yaml

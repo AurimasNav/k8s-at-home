@@ -6,6 +6,7 @@
 # 5 minutes and remembers in its attributes, across restarts:
 #   gone_since: connection -> when it was first seen gone (timestamp)
 #   overdue:    connection -> text, for those gone longer than their limit
+#   told:       the connections a message was sent about
 # `for:` timers would start over at every restart. For 10 minutes after a start
 # nothing is judged, because entities are still loading then.
 # Gone = unavailable, unknown or missing (states() gives "unknown" for an entity
@@ -21,6 +22,8 @@ template:
     event: start
   - trigger: time_pattern
     minutes: /5
+  - trigger: event
+    event_type: device_connections_told
   variables:
     watched:
     - name: Air conditioners
@@ -77,6 +80,9 @@ template:
     overdue: >-
       {{ (state_attr('sensor.lost_device_connections', 'overdue') or {}) if starting
          else overdue_now }}
+    told: >-
+      {{ trigger.event.data.told if trigger.platform == 'event'
+         else (state_attr('sensor.lost_device_connections', 'told') or []) }}
   sensor:
   - name: Lost device connections
     unique_id: lost_device_connections
@@ -86,28 +92,32 @@ template:
       started: "{{ started }}"
       gone_since: "{{ gone }}"
       overdue: "{{ overdue }}"
+      told: "{{ told }}"
 
 automation:
 # One message when a connection goes overdue and one when it's back, however many
-# entities it has and however often Home Assistant restarts meanwhile.
+# entities it has and however often Home Assistant restarts meanwhile. A message
+# that couldn't be sent (no internet) is tried again at the next check.
 - id: device_connection_lost_or_back
   alias: Connections - device connection lost or back
   triggers:
-  - trigger: state
-    entity_id: sensor.lost_device_connections
-    attribute: overdue
+  # half a minute after the sensor's check
+  - trigger: time_pattern
+    minutes: /5
+    seconds: 30
   conditions:
-  # not when the sensor itself is restored after a restart
   - condition: template
     value_template: >-
-      {{ trigger.from_state is not none and trigger.to_state is not none
-         and trigger.from_state.state | is_number and trigger.to_state.state | is_number }}
+      {{ states('sensor.lost_device_connections') | is_number
+         and now().timestamp() - state_attr('sensor.lost_device_connections', 'started') | float(0) >= 600
+         and (state_attr('sensor.lost_device_connections', 'overdue') or {}) | list | sort
+             != (state_attr('sensor.lost_device_connections', 'told') or []) | sort }}
   actions:
   - variables:
-      before: "{{ trigger.from_state.attributes.get('overdue') or {} }}"
-      after: "{{ trigger.to_state.attributes.get('overdue') or {} }}"
-      lost: "{{ after | reject('in', before) | list }}"
-      back: "{{ before | reject('in', after) | list }}"
+      overdue: "{{ state_attr('sensor.lost_device_connections', 'overdue') or {} }}"
+      told: "{{ state_attr('sensor.lost_device_connections', 'told') or [] }}"
+      lost: "{{ overdue | reject('in', told) | list }}"
+      back: "{{ told | reject('in', overdue) | list }}"
   - if:
     - condition: template
       value_template: "{{ lost | count > 0 }}"
@@ -118,7 +128,10 @@ automation:
       data:
         title: Home Assistant lost a connection
         message: >-
-          {% for name in lost %}{{ name }}: {{ after[name] }}{{ '' if loop.last else ' ' }}{% endfor %}
+          {% for name in lost %}{{ name }}: {{ overdue[name] }}{{ '' if loop.last else ' ' }}{% endfor %}
+    - event: device_connections_told
+      event_data:
+        told: "{{ told + lost }}"
   - if:
     - condition: template
       value_template: "{{ back | count > 0 }}"
@@ -129,4 +142,7 @@ automation:
       data:
         title: Connection back
         message: "{{ back | join(', ') }}: working again in Home Assistant."
-  mode: queued
+    - event: device_connections_told
+      event_data:
+        told: "{{ overdue | list }}"
+  mode: single

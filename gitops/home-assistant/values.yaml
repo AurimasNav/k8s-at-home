@@ -99,6 +99,7 @@ configuration:
         energy_price: !include package_energy_price.yaml
         robot_vacuum: !include package_robot_vacuum.yaml
         device_connections: !include package_device_connections.yaml
+        sign_in_alert: !include package_sign_in_alert.yaml
 # Our image: the official Home Assistant image plus every custom integration
 # (bambu_lab, bhyve, byd_vehicle, eso, hikvision_bridge, mammotion, petkit) and
 # their Python packages, built in the private repo AurimasNav/home-assistant-image.
@@ -195,6 +196,9 @@ additionalVolumes:
   - name: device-connections-package
     configMap:
       name: ha-device-connections-package
+  - name: sign-in-alert-package
+    configMap:
+      name: ha-sign-in-alert-package
   - name: energy-dashboard
     configMap:
       name: ha-energy-dashboard
@@ -258,6 +262,9 @@ additionalMounts:
   - name: device-connections-package
     mountPath: /config/package_device_connections.yaml
     subPath: device_connections.yaml
+  - name: sign-in-alert-package
+    mountPath: /config/package_sign_in_alert.yaml
+    subPath: sign_in_alert.yaml
   - name: energy-dashboard
     mountPath: /config/dashboard_energy.yaml
     subPath: energy.yaml

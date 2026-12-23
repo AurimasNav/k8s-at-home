@@ -1,6 +1,10 @@
 # Ignitis "Išmanus - 15" + ESO "Namai", net metering; EUR incl. VAT, matches the Sept 2026 bill
 
-# the Ignitis path of the eso integration only reports the balance as a statistic
+# The energy stored at ESO, an estimate: the last reading (ESO's newest daily row, or
+# a number typed in by hand) minus what the house meter has taken from the grid since,
+# plus what it has fed in. Against 17 ESO readings (7 Nov - 22 Dec 2026) it was at most
+# 1.3 kWh off from one day to the next and 10 kWh off after 20 days.
+# The Ignitis path of the eso integration only reports the balance as a statistic.
 input_number:
   net_metering_balance:
     name: Net-metering balance
@@ -10,11 +14,21 @@ input_number:
     step: 0.001
     mode: box
     icon: mdi:bank
+  # import minus export on the house meter when the balance was last counted; the
+  # minimum means "not known"
+  net_metering_meter:
+    name: House meter at the last balance count
+    unit_of_measurement: kWh
+    min: -100000
+    max: 100000
+    step: 0.01
+    mode: box
+    icon: mdi:counter
 
 input_datetime:
-  # what moment the balance above is from: the ESO row's time, or when it was typed in
+  # the last reading the balance is counted from: the ESO row's time, or when it was typed in
   net_metering_balance_as_of:
-    name: Net-metering balance is from
+    name: Net-metering balance last reading
     has_date: true
     has_time: true
     icon: mdi:calendar-clock
@@ -28,6 +42,10 @@ input_boolean:
   net_metering_eso_data_missing:
     name: ESO balance data missing
     icon: mdi:bank-remove
+  # on from the "bank is empty" message until the "filling again" one
+  net_metering_bank_empty:
+    name: Net-metering bank is empty
+    icon: mdi:bank-off
 
 template:
   # ESO's fee for a kWh taken back from the bank, EUR incl. VAT, per calendar year
@@ -46,15 +64,6 @@ template:
         state: "{{ fees[[now().year, fees | max] | min] }}"
         attributes:
           newest_year: "{{ fees | max }}"
-  - binary_sensor:
-      # ESO's newest row is normally 1.5-3.5 days old
-      - name: Net-metering balance out of date
-        unique_id: net_metering_balance_out_of_date
-        device_class: problem
-        state: >-
-          {{ now().timestamp()
-             - state_attr('input_datetime.net_metering_balance_as_of', 'timestamp') | float(0)
-             > 4 * 86400 }}
   - sensor:
       # Nord Pool LT is quoted without VAT; 0.12514 covers supplier margin, ESO distribution and VIAP
       - name: Electricity plan price
@@ -64,8 +73,7 @@ template:
         icon: mdi:cash
         availability: "{{ has_value('sensor.nord_pool_lt_current_price') }}"
         state: "{{ (states('sensor.nord_pool_lt_current_price') | float * 1.21 + 0.12514) | round(5) }}"
-      # what a grid kWh costs now: the ESO take-back fee while the stored balance lasts.
-      # An out-of-date balance still counts here; the dashboard marks it with its age.
+      # what a grid kWh costs now: the ESO take-back fee while the stored balance lasts
       - name: Electricity import price
         unique_id: electricity_import_price
         unit_of_measurement: EUR/kWh
@@ -96,51 +104,66 @@ automation:
     data:
       statistic_ids:
       - eso:energy_export_balance_153500
+      - sensor.ihm_grid_import_energy
+      - sensor.ihm_grid_export_energy
       start_time: "{{ (now() - timedelta(days=30)).isoformat() }}"
       period: hour
       types:
       - state
     response_variable: stats
+    continue_on_error: true
   - variables:
       # the newest row; none when ESO sent nothing for 30 days
       row: >-
-        {{ stats.statistics.get('eso:energy_export_balance_153500', [])
+        {{ (stats | default({'statistics': {}})).statistics.get('eso:energy_export_balance_153500', [])
            | selectattr('state', 'number') | list | last | default(none) }}
       row_at: "{{ as_timestamp(row.start) if row else 0 }}"
       fresh: "{{ now().timestamp() - row_at <= 4 * 86400 }}"
-  # First start only: the date helper begins at today's midnight, while the number
-  # was copied from this very row before the helper existed.
+      read_at: >-
+        {{ state_attr('input_datetime.net_metering_balance_as_of', 'timestamp') | float(0) }}
+      # a date helper without a stored value begins at today's midnight; readings never do
+      no_reading: >-
+        {{ states('input_datetime.net_metering_balance_as_of').endswith('00:00:00') }}
+      # import minus export at the end of that row's day, and now
+      meter_then: >-
+        {% set ns = namespace(at=[]) %}
+        {% for id in ['sensor.ihm_grid_import_energy', 'sensor.ihm_grid_export_energy'] if row %}
+          {% set ns.at = ns.at + (stats.statistics.get(id, []) | selectattr('state', 'number')
+             | selectattr('start', 'le', row.start) | map(attribute='state') | list)[-1:] %}
+        {% endfor %}
+        {{ ns.at[0] - ns.at[1] if ns.at | count == 2 else none }}
+      meter_now: &meter_now >-
+        {{ (states('sensor.ihm_grid_import_energy') | float
+            - states('sensor.ihm_grid_export_energy') | float) | round(2)
+           if has_value('sensor.ihm_grid_import_energy')
+              and has_value('sensor.ihm_grid_export_energy') else none }}
+  # An old row, or one from before the last reading, must not replace the number.
+  # Without a reading (first start) the newest row is better than nothing.
   - if:
     - condition: template
-      value_template: >-
-        {{ row is not none
-           and states('input_datetime.net_metering_balance_as_of').endswith('00:00:00')
-           and (row.state - states('input_number.net_metering_balance') | float(0)) | abs < 0.01 }}
-    then:
-    - action: input_datetime.set_datetime
-      target:
-        entity_id: input_datetime.net_metering_balance_as_of
-      data:
-        timestamp: "{{ row_at }}"
-  # an old row, or one from before the number was typed in, must not replace it
-  - if:
-    - condition: template
-      value_template: >-
-        {{ fresh and row_at
-           > state_attr('input_datetime.net_metering_balance_as_of', 'timestamp') | float(0) }}
+      value_template: "{{ row is not none and (no_reading or (fresh and row_at > read_at)) }}"
     then:
     - action: input_number.set_value
       target:
         entity_id: input_number.net_metering_balance
       data:
-        value: "{{ row.state }}"
+        value: >-
+          {% set used = meter_now - meter_then
+             if meter_now is not none and meter_then is not none else 0 %}
+          {{ [row.state - used, 0] | max | round(2) }}
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.net_metering_meter
+      data: &remember_meter
+        value: "{{ meter_now if meter_now is not none else -100000 }}"
     - action: input_datetime.set_datetime
       target:
         entity_id: input_datetime.net_metering_balance_as_of
       data:
         timestamp: "{{ row_at }}"
-  # one message when the rows stop, a reminder at most every 30 days (and only when
-  # the number itself is that old), one message when they're back
+  # One message when there has been neither a fresh row nor a typed number for 4 days,
+  # then a reminder at most every 30 days, and one message when the rows are back.
+  # The helper changes after the message, so one that couldn't be sent is tried again.
   - if:
     - condition: template
       value_template: "{{ fresh }}"
@@ -148,9 +171,6 @@ automation:
     - condition: state
       entity_id: input_boolean.net_metering_eso_data_missing
       state: "on"
-    - action: input_boolean.turn_off
-      target:
-        entity_id: input_boolean.net_metering_eso_data_missing
     - action: notify.send_message
       target:
         entity_id: notify.xiaomi
@@ -158,31 +178,34 @@ automation:
         title: ESO balance works again
         message: >-
           The stored-energy balance comes from ESO again:
-          {{ states('input_number.net_metering_balance') | float(0) | round(0) }} kWh.
+          {{ states('input_number.net_metering_balance') | float(0) | round(0) }} kWh now.
           No need to type it in any more.
+    - action: input_boolean.turn_off
+      target:
+        entity_id: input_boolean.net_metering_eso_data_missing
     else:
+    - variables:
+        since: >-
+          {{ state_attr('input_datetime.net_metering_balance_as_of', 'timestamp') | float(0) }}
+        told_at: >-
+          {{ state_attr('input_datetime.net_metering_eso_message_sent', 'timestamp') | float(0) }}
+        ts: "{{ now().timestamp() }}"
     - condition: template
       value_template: >-
-        {{ is_state('input_boolean.net_metering_eso_data_missing', 'off')
-           or now().timestamp() - [
-             state_attr('input_datetime.net_metering_eso_message_sent', 'timestamp') | float(0),
-             state_attr('input_datetime.net_metering_balance_as_of', 'timestamp') | float(0)
-           ] | max > 30 * 86400 }}
-    - variables:
-        as_of: >-
-          {{ state_attr('input_datetime.net_metering_balance_as_of', 'timestamp')
-             | timestamp_custom('%-d %b') }}
+        {{ ts - since > 4 * 86400
+           and (is_state('input_boolean.net_metering_eso_data_missing', 'off')
+                or ts - [told_at, since] | max > 30 * 86400) }}
     - action: notify.send_message
       target:
         entity_id: notify.xiaomi
       data:
-        title: Type in the ESO balance
+        title: Check the ESO balance
         message: >-
-          ESO's stored-energy balance hasn't come in for over 4 days. Home Assistant
-          still uses {{ states('input_number.net_metering_balance') | float(0) | round(0) }} kWh
-          from {{ as_of }}, so its electricity price may be wrong.
-          Look the balance up on ESO's website and type it in under Energy+ > Grid check >
-          "Stored at ESO (net metering)". If it's the same there, nothing to do.
+          ESO's stored-energy balance hasn't come in for over 4 days. Home Assistant counts
+          it with the house meter since {{ since | timestamp_custom('%-d %b') }}: about
+          {{ states('input_number.net_metering_balance') | float(0) | round(0) }} kWh now.
+          If ESO's website shows something else, type that in under Energy+ > Grid check >
+          "Stored at ESO (estimate)".
     - action: input_boolean.turn_on
       target:
         entity_id: input_boolean.net_metering_eso_data_missing
@@ -193,23 +216,61 @@ automation:
         timestamp: "{{ now().timestamp() }}"
   mode: single
 
+- id: net_metering_balance_count
+  alias: Energy - count the net-metering balance with the house meter
+  triggers:
+  - trigger: time_pattern
+    minutes: /5
+  conditions:
+  - condition: template
+    value_template: >-
+      {{ has_value('sensor.ihm_grid_import_energy') and has_value('sensor.ihm_grid_export_energy')
+         and states('input_number.net_metering_balance') | is_number
+         and states('input_number.net_metering_meter') | is_number }}
+  actions:
+  - variables:
+      meter_now: *meter_now
+      meter_before: "{{ states('input_number.net_metering_meter') | float }}"
+      known: "{{ meter_before > -100000 }}"
+      used: "{{ (meter_now - meter_before) | round(2) if known else 0 }}"
+  # 500 kWh between two counts is a misread meter, not consumption
+  - condition: template
+    value_template: "{{ not known or 0 < used | abs < 500 }}"
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.net_metering_balance
+    data:
+      value: >-
+        {{ [states('input_number.net_metering_balance') | float - used, 0] | max | round(2) }}
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.net_metering_meter
+    data: *remember_meter
+  mode: single
+
 - id: net_metering_balance_typed_in
-  alias: Energy - remember when the net-metering balance was typed in
+  alias: Energy - count from the net-metering balance that was typed in
   triggers:
   - trigger: state
     entity_id: input_number.net_metering_balance
     to: ~
   conditions:
-  # only a person's change carries a user; the copy from ESO and a restart don't
+  # only a person's change carries a user; the automations above and a restart don't
   - condition: template
     value_template: >-
       {{ trigger.to_state is not none and trigger.to_state.context.user_id is not none }}
   actions:
+  - variables:
+      meter_now: *meter_now
   - action: input_datetime.set_datetime
     target:
       entity_id: input_datetime.net_metering_balance_as_of
     data:
       timestamp: "{{ now().timestamp() }}"
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.net_metering_meter
+    data: *remember_meter
   mode: single
 
 - id: eso_take_back_fee_yearly_check
@@ -220,7 +281,9 @@ automation:
   conditions:
   - condition: template
     value_template: >-
-      {{ now().month == 12 and now().day == 15
+      {{ now().month == 12 and now().day >= 15
+         and (this.attributes.last_triggered is none
+              or now() - this.attributes.last_triggered > timedelta(days=30))
          and state_attr('sensor.eso_take_back_fee', 'newest_year') | int(0) <= now().year }}
   actions:
   - action: notify.send_message
@@ -243,19 +306,34 @@ automation:
 # peak) pays. HA can't switch the strategy itself (it is an iSolarCloud setting,
 # not exposed over Modbus), so these only tell Aurimas when to switch.
 # Hysteresis: empty below 1 kWh, refilled above 50 kWh, so one sunny winter day
-# doesn't flip the advice back and forth.
+# doesn't flip the advice back and forth; input_boolean.net_metering_bank_empty
+# remembers which of the two was said last. Said between 08:00 and 22:00, tried again
+# if the message can't be sent, and never without a reading (a helper that lost its
+# value starts at 0).
 - id: energy_bank_empty_switch_to_revenue
   alias: Energy - net-metering bank empty, switch battery to Maximize revenue
-  triggers:
-  - trigger: numeric_state
+  triggers: &balance_checked
+  - trigger: state
+    entity_id: input_number.net_metering_balance
+    to: ~
+  - trigger: time_pattern
+    minutes: /15
+  conditions:
+  - condition: numeric_state
     entity_id: input_number.net_metering_balance
     below: 1
-  # Only a real change of the number: typed in, or copied from a row at most 4 days
-  # old. Not a helper that starts at 0 because its value was lost.
-  conditions: &balance_really_changed
-  - condition: template
+  - condition: state
+    entity_id: input_boolean.net_metering_bank_empty
+    state: "off"
+  - &has_reading
+    condition: template
     value_template: >-
-      {{ trigger.from_state is not none and trigger.from_state.state | is_number }}
+      {{ has_value('input_datetime.net_metering_balance_as_of')
+         and not states('input_datetime.net_metering_balance_as_of').endswith('00:00:00') }}
+  - &daytime
+    condition: time
+    after: "08:00:00"
+    before: "22:00:00"
   actions:
   - action: notify.send_message
     target:
@@ -263,19 +341,28 @@ automation:
     data:
       title: 🏦 Net-metering bank is empty
       message: >-
-        Grid power now costs the full plan price
+        Going by the house meter, grid power now costs the full plan price
         ({{ states('sensor.electricity_plan_price') }} EUR/kWh right now).
         In iSolarCloud switch AI mode to "Maximize revenue" so the battery
         charges on cheap night hours.
+  - action: input_boolean.turn_on
+    target:
+      entity_id: input_boolean.net_metering_bank_empty
   mode: single
+  max_exceeded: silent
 
 - id: energy_bank_refilled_switch_to_pv
   alias: Energy - net-metering bank refilled, switch battery to Maximize PV
-  triggers:
-  - trigger: numeric_state
+  triggers: *balance_checked
+  conditions:
+  - condition: numeric_state
     entity_id: input_number.net_metering_balance
     above: 50
-  conditions: *balance_really_changed
+  - condition: state
+    entity_id: input_boolean.net_metering_bank_empty
+    state: "on"
+  - *has_reading
+  - *daytime
   actions:
   - action: notify.send_message
     target:
@@ -287,7 +374,11 @@ automation:
         so grid power costs only ESO's take-back fee
         ({{ states('sensor.eso_take_back_fee') }} EUR/kWh). In iSolarCloud
         switch AI mode back to "Maximize PV energy usage".
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.net_metering_bank_empty
   mode: single
+  max_exceeded: silent
 
 # Grid charging = the battery takes more than PV gives while the house imports.
 # Backtested on 10 days of history (11-04..11-14) with these thresholds: fired
@@ -307,6 +398,10 @@ automation:
   - condition: numeric_state
     entity_id: input_number.net_metering_balance
     above: 1
+  # after "bank is empty" the battery is meant to charge from the grid
+  - condition: state
+    entity_id: input_boolean.net_metering_bank_empty
+    state: "off"
   # at most one alert per 6 h, so a long forced charge doesn't spam
   - condition: template
     value_template: >-
@@ -323,14 +418,7 @@ automation:
         {{ states('sensor.battery_level') }}%, grid import
         {{ states('sensor.import_power') }} W, PV {{ states('sensor.total_dc_power') }} W{%
         if states('sensor.charger_active_power') | float(0) > 0 %}, EV
-        {{ states('sensor.charger_active_power') }} W{% endif %}.
-        {% if is_state('binary_sensor.net_metering_balance_out_of_date', 'on') -%}
-        The bank held {{ states('input_number.net_metering_balance') | float(0) | round(0) }} kWh on
-        {{ state_attr('input_datetime.net_metering_balance_as_of', 'timestamp')
-           | timestamp_custom('%-d %b') }}; if it still holds energy, this
-        {%- else -%}
-        The bank still holds
-        {{ states('input_number.net_metering_balance') | float(0) | round(0) }} kWh, so this
-        {%- endif %}
+        {{ states('sensor.charger_active_power') }} W{% endif %}. The bank still holds
+        about {{ states('input_number.net_metering_balance') | float(0) | round(0) }} kWh, so this
         gains nothing. Check that iSolarCloud AI mode is on "Maximize PV energy usage".
   mode: single
