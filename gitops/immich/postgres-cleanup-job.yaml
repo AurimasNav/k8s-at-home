@@ -9,9 +9,11 @@ metadata:
     app: immich-postgres-cleanup
   annotations:
     argocd.argoproj.io/hook: PostSync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
 spec:
   backoffLimit: 2
+  # A pod that never starts must not hold up the Immich sync.
+  activeDeadlineSeconds: 300
   template:
     metadata:
       labels:
