@@ -10,8 +10,8 @@ kind: Kustomization
 #
 # - cronjobs.yaml: four CronJobs, one script (refresh.py, configMapGenerator below).
 #   - site-copies: daily at 03:00 UTC, `snapshot --copies` (seconds). That's early enough for
-#     its PR to be merged before the app's daily data run (04:17 UTC); the merge also starts
-#     a run at once.
+#     its PRs (one per site that changed) to be merged before the app's daily data run (04:17
+#     UTC); a merge also starts a run at once.
 #   - address-register: Thursdays at 01:00 UTC, `snapshot --register` (about 6 minutes per
 #     try, 0.5 GiB). get.data.gov.lt is often down, so it tries 3 times, an hour apart. Every
 #     run commits (the snapshots carry their date), so it opens and merges a PR each week.
@@ -21,12 +21,14 @@ kind: Kustomization
 #     or stale record (over 3 days) fails the Job.
 #   Each clones the public repo's main, runs the command in pipeline/ and, if its path
 #   (pipeline/data; pipeline/known-warnings.json) changed, pushes a commit to its bot branch
-#   (data/site-copies, data/address-register, data/known-warnings; recreated from main on every
-#   run, force-pushed) and opens a PR.
+#   (data/address-register, data/known-warnings; recreated from main on every run,
+#   force-pushed) and opens a PR. site-copies has a branch and a PR for each site that changed
+#   (data/site-copies-kedainiu-r), so one site's files that can't be read yet don't hold back
+#   the others'.
 #   It merges the PR (merge commit) once the head commit's `check` and `build` pass. If they
-#   fail or take over 25 minutes, the PR stays open and the Job fails (KubeJobFailed, a
-#   warning on Telegram). A copy whose schedule files didn't change is left as it is, so most
-#   days there's nothing to commit.
+#   fail or take over 25 minutes (site-copies: 40), the PR stays open and the Job fails
+#   (KubeJobFailed, a warning on Telegram), after merging the other sites' PRs. A copy whose
+#   schedule files didn't change is left as it is, so most days there's nothing to commit.
 #   - daily-data: daily at 04:17 UTC, `daily` (seconds): starts the app's daily data run, the
 #     Schedule data workflow, with a repository_dispatch (`daily-data`), as GitHub starts the
 #     workflow's own schedule hours late. Clones nothing; asks again while GitHub doesn't
