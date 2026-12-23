@@ -26,9 +26,6 @@ spec:
     namespace: homebox
   - group: gateway.networking.k8s.io
     kind: HTTPRoute
-    namespace: homepage
-  - group: gateway.networking.k8s.io
-    kind: HTTPRoute
     namespace: prowlarr
   # test Prowlarr for upstream contributions (gitops/prowlarr-test, parked while unused)
   - group: gateway.networking.k8s.io
