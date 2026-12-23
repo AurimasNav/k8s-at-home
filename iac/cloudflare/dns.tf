@@ -16,7 +16,7 @@ locals {
     hair       = "gitops/hairsera"
     ha         = "gitops/home-assistant"
     hermes     = "gitops/hermes-agent"
-    home       = "gitops/homepage"
+    home       = "gitops/telegram-dl"
     homebox    = "gitops/homebox"
     login      = "gitops/oauth2-proxy"
     photos     = "gitops/immich"

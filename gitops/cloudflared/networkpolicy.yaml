@@ -86,16 +86,6 @@ spec:
     - ports:
       - port: "7745"
         protocol: TCP
-  # home.sync.lt /
-  - toEndpoints:
-    - matchLabels:
-        k8s:io.kubernetes.pod.namespace: homepage
-        app.kubernetes.io/name: homepage
-        app.kubernetes.io/instance: homepage
-    toPorts:
-    - ports:
-      - port: "3000"
-        protocol: TCP
   # home.sync.lt /telegram
   - toEndpoints:
     - matchLabels:
