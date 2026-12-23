@@ -51,7 +51,7 @@ Open work, newest context first. Decisions live in [decisions/](decisions/).
       any local measurement. ESO connected 2026-11-07; the three sources sit side
       by side per day and per month on **Energy+ → Grid check**.
 - [x] ~~Electricity cost tracking~~ **Done 2026-11-07.** `packages/energy_price.yaml`
-      prices a grid kWh at the ESO take-back fee (0.0726) while the kaupimas
+      prices a grid kWh at the ESO take-back fee (0.0726, 0.08107 in 2027) while the kaupimas
       balance lasts, else Nord Pool + VAT + the Išmanus-15 adder (0.12514); both
       checked against the Sept 2026 bill. `sensor.electricity_import_price` is the
       Energy dashboard's grid price entity. The Ignitis path has no stored-bank
