@@ -1,9 +1,10 @@
 # Sonarr is reachable from the internet, so it may only reach what it needs. Someone who breaks in gets
 # no further than that: not to the alerts, the metrics, the Kubernetes API, the home network or any app
-# not listed here.
+# not listed here (their public addresses stay open to it, as to any visitor).
 # Egress rules only: everything coming in (the website through the gateway, kubelet probes, Hermes,
-# other apps) works as if this file weren't here. Don't add ingress rules: gateway traffic has Cilium's
-# reserved "ingress" identity, which a standard NetworkPolicy can't name, so they'd cut the website off.
+# other apps) works as if this file weren't here. Don't add an ingress rule with a `from`: gateway traffic
+# has Cilium's reserved "ingress" identity, which a standard NetworkPolicy can't name, so the website would
+# be cut off.
 # Ports are the pods' own ports, behind their Services. Pods have IPv4 only.
 # k8up's backup pods have no "app" label, so they aren't selected.
 apiVersion: networking.k8s.io/v1
