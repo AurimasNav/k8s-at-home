@@ -656,6 +656,7 @@ views:
     entities:
     - entity: automation.nibe_offset_follows_the_rooms
       name: Automatic offset
+      secondary_info: last-triggered
     - entity: sensor.rooms_24h_average
       name: Living, bed and kids room, last 24 h
     - type: attribute
@@ -663,11 +664,6 @@ views:
       attribute: change
       name: Change from the 24 h before
       suffix: °C
-    - type: attribute
-      entity: automation.nibe_offset_follows_the_rooms
-      attribute: last_triggered
-      name: Offset last changed
-      format: relative
 
   - type: entities
     title: Now

@@ -184,8 +184,8 @@ automation:
 # - Offset -5 to 0. The upper end also stops a chase it can't win: until the
 #   actuators at the manifold are swapped, the living-room thermostat shuts the
 #   bedroom loops, and warmer water won't warm the bedrooms then.
-# - Nobody home: raised only below 19 C. An empty house cools by itself by over 1 C
-#   (2026-12-23) and warms up again once people, cooking and computers are back.
+# - Nobody home: raised only below 19 C. An empty house cools by itself by
+#   over 1 C and warms up again once people, cooking and computers are back.
 # - Outdoor average of 10 C or more: left alone, so that the warm half of the year
 #   doesn't walk it down to -5 before autumn.
 - id: nibe_offset_follows_rooms
@@ -228,23 +228,36 @@ automation:
   # a changed offset only restarts the wait: getting here sets last_triggered,
   # which survives a restart of Home Assistant
   - condition: template
-    value_template: "{{ trigger.id != 'offset_changed' }}"
+    value_template: "{{ trigger.id != 'offset_changed' and step != 0 }}"
   - action: number.set_value
     target:
       entity_id: number.heat_offset_s1_47011
     data:
       value: "{{ (offset + step) | int }}"
+    continue_on_error: true
+  # the pump can take the value even when its answer gets lost
+  - wait_template: >-
+      {{ states('number.heat_offset_s1_47011') | float(99) == offset + step }}
+    timeout:
+      minutes: 3
   - action: notify.send_message
     target:
       entity_id: notify.xiaomi
     data:
-      title: "Heating offset {{ offset | int }} → {{ (offset + step) | int }}"
+      title: >-
+        {{ 'Heating offset %d → %d' % (offset, offset + step) if wait.completed
+           else 'Heating offset not changed' }}
       message: >-
         Living room, bedroom and kids room averaged {{ rooms }} °C over the last 24 h
-        (the aim is 21-22 °C{{ '' if someone_home else ', at least 19 °C while nobody is home' }}),
-        so the heat pump's floor water gets about 1.3 °C
-        {{ 'warmer' if step > 0 else 'cooler' }}. The floors follow in 12-24 h. To stop
-        this, turn off "NIBE - offset follows the rooms".
+        (the aim is 21-22 °C{{ '' if someone_home else ', at least 19 °C while nobody is home' }}).
+        {%- if wait.completed %}
+        The heat pump's floor water gets about 1.3 °C
+        {{ 'warmer' if step > 0 else 'cooler' }} and the floors follow in 12-24 h.
+        {%- else %}
+        The heat pump didn't confirm the change from {{ offset | int }} to
+        {{ (offset + step) | int }}. The next try is in 24 h.
+        {%- endif %}
+        To stop this, turn off "NIBE - offset follows the rooms".
   mode: single
   max_exceeded: silent
 
