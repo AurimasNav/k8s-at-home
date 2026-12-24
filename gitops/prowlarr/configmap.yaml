@@ -6,3 +6,11 @@ data:
   PUID: "1000"
   PGID: "1000"
   TZ: Europe/Vilnius
+  # Prowlarr's own login (user name and password, set in its Settings > General) for every address.
+  # Without REQUIRED=Enabled it trusts private addresses, and every pod in the cluster has one: each could
+  # read the full API key from /initialize.json. API-key calls (Radarr/Sonarr, Hermes) work as before.
+  # TRUSTEDNETWORKS (pod CIDR) lets it read X-Forwarded-Proto from the gateway, so its redirect to the
+  # login page is https.
+  PROWLARR__AUTH__METHOD: Forms
+  PROWLARR__AUTH__REQUIRED: Enabled
+  PROWLARR__SERVER__TRUSTEDNETWORKS: 10.42.0.0/16

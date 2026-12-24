@@ -17,6 +17,9 @@ spec:
     metadata:
       labels:
         app: prowlarr
+      annotations:
+        # Changed to restart Prowlarr with new configmap.yaml values.
+        restartedAt: "2026-12-25 00:30 EET"
     spec:
       # DNS through Blocky -> Unbound instead of the node's resolver (router -> ISP), which
       # answers some tracker domains with the ISP block page. Blocky sends cluster.local back
