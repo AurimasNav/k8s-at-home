@@ -1,0 +1,77 @@
+# Questlog is a public site, so its pods may only reach what they need. Someone who breaks in gets no
+# further than that: not to the alerts, the metrics, the Kubernetes API, the home network or any app
+# not listed here.
+# Egress rules only: everything coming in (the website through the gateway, kubelet probes, Hermes,
+# other apps) works as if this file weren't here. Don't add ingress rules: gateway traffic has Cilium's
+# reserved "ingress" identity, which a standard NetworkPolicy can't name, so they'd cut the website off.
+# Ports are the pods' own ports, behind their Services. Pods have IPv4 only.
+# Every pod in the namespace is selected, so the migrate Job (migrate.job.yaml) is covered too.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: questlog
+  namespace: questlog
+spec:
+  podSelector: {}
+  policyTypes:
+  - Egress
+  egress:
+  # DNS
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+  # The shared Postgres
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: postgresql
+      podSelector:
+        matchLabels:
+          app: postgresql
+    ports:
+    - port: 5432
+      protocol: TCP
+  # Umami: visitor counting (UMAMI_URL)
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: umami
+      podSelector:
+        matchLabels:
+          app: umami
+    ports:
+    - port: 3000
+      protocol: TCP
+  # Traces and metrics (OTEL_EXPORTER_OTLP_ENDPOINT)
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: otel-collector
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: opentelemetry-collector
+    ports:
+    - port: 4318
+      protocol: TCP
+  # The internet, not private addresses: Google and Discord sign-in.
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 169.254.0.0/16
+        - 100.64.0.0/10
+    ports:
+    - port: 443
+      protocol: TCP
