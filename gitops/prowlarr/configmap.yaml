@@ -11,6 +11,8 @@ data:
   # read the full API key from /initialize.json. API-key calls (Radarr/Sonarr, Hermes) work as before.
   # TRUSTEDNETWORKS (pod CIDR) lets it read X-Forwarded-Proto from the gateway, so its redirect to the
   # login page is https.
+  # These win over Settings > General: change them here. Password forgotten: GET /api/v1/config/host with
+  # the API key, set password and passwordConfirmation, PUT it to /api/v1/config/host/1.
   PROWLARR__AUTH__METHOD: Forms
   PROWLARR__AUTH__REQUIRED: Enabled
   PROWLARR__SERVER__TRUSTEDNETWORKS: 10.42.0.0/16
