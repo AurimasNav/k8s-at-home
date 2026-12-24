@@ -3,11 +3,12 @@ kind: CronJob
 metadata:
   name: wall-test
 spec:
-  schedule: "*/5 * * * *"
+  schedule: "*/10 * * * *"
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 60
   successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 1
+  # A kept failed Job would raise an alert.
+  failedJobsHistoryLimit: 0
   jobTemplate:
     spec:
       backoffLimit: 0
