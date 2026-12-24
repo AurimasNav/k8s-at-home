@@ -7,6 +7,7 @@
   "prHourlyLimit": 20,
   "pruneStaleBranches": true,
   "separateMajorMinor": false,
+  "abandonmentThreshold": "1 year",
   "gitIgnoredAuthors": ["fake@mail.com"],
   "packageRules": [
     {
