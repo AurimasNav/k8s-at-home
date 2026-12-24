@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# TEMPORARY: proves the walls (NetworkPolicies) between the public apps from the inside. Every 10 minutes a
+# throwaway pod per app, with that app's label, tries what the app needs and what it must not reach, and
+# logs the result. Removed again once the last wall is up.
+resources:
+- ./questlog
+- ./radarr
+- ./radarr-lt
+- ./radarr-ru
+- ./sonarr
+- ./sonarr-lt
+- ./sonarr-ru
+- ./seerr
