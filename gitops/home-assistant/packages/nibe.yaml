@@ -65,6 +65,56 @@ template:
       {{ (states('sensor.heat_pump_power_estimate') | float / 1000
           * states('sensor.electricity_plan_price') | float) | round(5) }}
 
+# What the offset automation below goes by: the average of the three rooms over
+# the last 24 full hours, so night and evening don't count. The Gaming room is left
+# out, its computers and printer heat it to 23-26 C. "change" compares with the 24
+# hours before. Unknown unless every room has at least 20 of the 24 hours.
+- triggers:
+  # the recorder adds the last hour's average a few seconds after the full hour
+  - trigger: time_pattern
+    minutes: 10
+  actions:
+  - action: recorder.get_statistics
+    data:
+      statistic_ids:
+      - sensor.living_room_thermostat_temperature
+      - sensor.bedroom_thermostat_temperature
+      - sensor.kids_room_thermostat_temperature
+      start_time: >-
+        {{ (utcnow().replace(minute=0, second=0, microsecond=0) - timedelta(hours=48)).isoformat() }}
+      period: hour
+      types:
+      - mean
+    response_variable: stats
+    continue_on_error: true
+  - variables:
+      averages: >-
+        {% set day_ago = (utcnow().replace(minute=0, second=0, microsecond=0)
+                          - timedelta(hours=24)).isoformat() %}
+        {% set ns = namespace(last=[], before=[]) %}
+        {% for rows in (stats | default({'statistics': {}})).statistics.values() %}
+          {% set rows = rows | selectattr('mean', 'number') | list %}
+          {% set last = rows | selectattr('start', 'ge', day_ago) | map(attribute='mean') | list %}
+          {% set before = rows | selectattr('start', 'lt', day_ago) | map(attribute='mean') | list %}
+          {% set ns.last = ns.last + ([last | average] if last | count >= 20 else []) %}
+          {% set ns.before = ns.before + ([before | average] if before | count >= 20 else []) %}
+        {% endfor %}
+        {{ {'last': ns.last | average if ns.last | count == 3 else none,
+            'before': ns.before | average if ns.before | count == 3 else none} }}
+  sensor:
+  - name: Rooms 24h average
+    unique_id: rooms_24h_average
+    unit_of_measurement: °C
+    device_class: temperature
+    state_class: measurement
+    icon: mdi:home-thermometer
+    state: "{{ averages.last | round(1) if averages.last is number else none }}"
+    attributes:
+      change: >-
+        {{ (averages.last - averages.before) | round(2)
+           if averages.last is number and averages.before is number else none }}
+      calculated: "{{ now().isoformat() }}"
+
 sensor:
 # Outdoor temperature smoothed over the last hour (time-weighted), for the Flexit
 # fan automation: BT1 itself jitters by tenths every few minutes, and the pump's
@@ -124,6 +174,93 @@ utility_meter:
     cycle: daily
 
 automation:
+# The pump has no room sensor: it heats by the outdoor temperature alone. This
+# moves its offset (about 1.3 C of floor water per step) when the rooms' 24 h
+# average leaves 21-22 C. Approved by Aurimas on 2026-12-24.
+#
+# - One step per 24 h at most, counted from any change of the offset, also one made
+#   by hand: the floors need 12-24 h. No step while the rooms already move the right
+#   way (0.2 C a day or more).
+# - Offset -5 to 0. The upper end also stops a chase it can't win: until the
+#   actuators at the manifold are swapped, the living-room thermostat shuts the
+#   bedroom loops, and warmer water won't warm the bedrooms then.
+# - Nobody home: raised only below 19 C. An empty house cools by itself by
+#   over 1 C and warms up again once people, cooking and computers are back.
+# - Outdoor average of 10 C or more: left alone, so that the warm half of the year
+#   doesn't walk it down to -5 before autumn.
+- id: nibe_offset_follows_rooms
+  alias: NIBE - offset follows the rooms
+  triggers:
+  # just after the room average above
+  - trigger: time_pattern
+    minutes: 12
+  - trigger: state
+    entity_id: number.heat_offset_s1_47011
+    id: offset_changed
+  variables:
+    offset: "{{ states('number.heat_offset_s1_47011') | float(none) }}"
+    rooms: "{{ states('sensor.rooms_24h_average') | float(none) }}"
+    change: "{{ state_attr('sensor.rooms_24h_average', 'change') | float(none) }}"
+    age: >-
+      {{ (now().timestamp()
+          - as_timestamp(state_attr('sensor.rooms_24h_average', 'calculated'), 0)) | int }}
+    someone_home: >-
+      {{ is_state('person.aurimas', 'home') or is_state('person.aleksandra', 'home') }}
+    step: >-
+      {% if none in [offset, rooms, change] or age > 900
+            or states('sensor.bt1_average_40067') | float(99) >= 10 %} 0
+      {% elif rooms < (21 if someone_home else 19) and change < 0.2 and offset < 0 %} 1
+      {% elif rooms > 22 and change > -0.2 and offset > -5 %} -1
+      {% else %} 0
+      {% endif %}
+  conditions:
+  - condition: template
+    value_template: >-
+      {% if trigger.id == 'offset_changed' %}
+        {{ trigger.from_state is not none and trigger.to_state is not none
+           and trigger.from_state.state | is_number and trigger.to_state.state | is_number
+           and trigger.from_state.state | float != trigger.to_state.state | float }}
+      {% else %}
+        {{ step != 0 and (this.attributes.last_triggered is none
+           or now() - this.attributes.last_triggered > timedelta(hours=23, minutes=30)) }}
+      {% endif %}
+  actions:
+  # a changed offset only restarts the wait: getting here sets last_triggered,
+  # which survives a restart of Home Assistant
+  - condition: template
+    value_template: "{{ trigger.id != 'offset_changed' and step != 0 }}"
+  - action: number.set_value
+    target:
+      entity_id: number.heat_offset_s1_47011
+    data:
+      value: "{{ (offset + step) | int }}"
+    continue_on_error: true
+  # the pump can take the value even when its answer gets lost
+  - wait_template: >-
+      {{ states('number.heat_offset_s1_47011') | float(99) == offset + step }}
+    timeout:
+      minutes: 3
+  - action: notify.send_message
+    target:
+      entity_id: notify.xiaomi
+    data:
+      title: >-
+        {{ 'Heating offset %d → %d' % (offset, offset + step) if wait.completed
+           else 'Heating offset not changed' }}
+      message: >-
+        Living room, bedroom and kids room averaged {{ rooms }} °C over the last 24 h
+        (the aim is 21-22 °C{{ '' if someone_home else ', at least 19 °C while nobody is home' }}).
+        {%- if wait.completed %}
+        The heat pump's floor water gets about 1.3 °C
+        {{ 'warmer' if step > 0 else 'cooler' }} and the floors follow in 12-24 h.
+        {%- else %}
+        The heat pump didn't confirm the change from {{ offset | int }} to
+        {{ (offset + step) | int }}. The next try is in 24 h.
+        {%- endif %}
+        To stop this, turn off "NIBE - offset follows the rooms".
+  mode: single
+  max_exceeded: silent
+
 - id: nibe_alarm_raised
   alias: NIBE - alarm raised
   description: >-

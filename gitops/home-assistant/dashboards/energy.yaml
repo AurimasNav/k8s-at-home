@@ -533,8 +533,8 @@ views:
       actually absorbing.
 
       **Supply (target)** — computed from outdoor temperature and the heat curve.
-      Nudge it with *Heat Offset S1* if rooms run cold or warm; do not chase it
-      with the thermostat.
+      *Automatic offset* (Heating curve view) nudges it if rooms run cold or warm;
+      do not chase it with the thermostat.
 
       **Outdoor (average)** — the outdoor reading averaged over menu 4.9.2's
       filter time (12 h). Stop heating and the immersion heater use it; the
@@ -650,6 +650,20 @@ views:
     - type: simple-entity
       entity: number.room_sensor_factor_s1_47402
       name: Room sensor factor, menu 1.9.4
+
+  - type: entities
+    title: Offset follows the rooms
+    entities:
+    - entity: automation.nibe_offset_follows_the_rooms
+      name: Automatic offset
+      secondary_info: last-triggered
+    - entity: sensor.rooms_24h_average
+      name: Living, bed and kids room, last 24 h
+    - type: attribute
+      entity: sensor.rooms_24h_average
+      attribute: change
+      name: Change from the 24 h before
+      suffix: °C
 
   - type: entities
     title: Now
@@ -1024,7 +1038,10 @@ views:
     content: |
       **Offset** (menu 1.1, −10…+10) moves the whole curve up or down: about
       1.3 °C of supply per step on this pump, the same in mild weather and in
-      frost.
+      frost. *Automatic offset* moves it one step a day at most, between −5 and 0,
+      when the living room, bedroom and kids room average below 21 °C or above
+      22 °C over 24 hours. While nobody is home it raises it only below 19 °C. A
+      change made by hand stays for at least a day.
 
       **Curve** (menu 1.9.1, 0…15, factory 9) sets how fast the supply rises as
       it gets colder. The curves fan out from about 20 °C of supply at +20 °C
