@@ -44,7 +44,12 @@
 
 - Follow [Rebuild after a dead SSD](docs/rebuild-after-dead-ssd.md): from an empty Ubuntu to all apps running, with the data restored from the
   nightly backups. The commands were run on a test machine in December 2026; what was not tried is marked.
-- For a first install without backups, create the Doppler secrets below first, and skip steps 6 and 7 of the guide.
+- For a first install without backups: create the Doppler secrets below first, skip steps 6 and 7 of the guide, and make the folders the apps expect after step 2:
+
+    ```sh
+    mkdir -p /data/torrents /data/media /mnt/hdd0/media /mnt/hdd2/.plex-transcode /mnt/hdd2/.backups/restic
+    chown 1000:1000 /data/torrents /data/media /mnt/hdd0/media /mnt/hdd2/.plex-transcode
+    ```
 
 ## Secret store setup - Doppler
 

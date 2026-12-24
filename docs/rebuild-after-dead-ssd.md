@@ -5,8 +5,9 @@ bring back last night's data, and only then start the apps. Do the steps in this
 The backups are on one of the media disks (hdd2): without that disk only the photos, films and series are left.
 
 **What comes back:** all apps with their data from last night's backup (made between 03:00 and 05:00), the photos, films and series.
-**What is lost:** what was changed after that backup, the metrics, logs and Grafana logins. A few apps start with fresh settings
-and set themselves up again.
+**What is lost:** what was changed after that backup; metrics, logs and Grafana logins; Hermes' chats since its last update.
+Cleanuparr sets itself up again, only its Google login has to be linked again in its settings. The game PC needs a new Grafana token
+([README, "Game telemetry"](../README.md#game-telemetry-game-project)).
 
 Each step says whether it was tried: ✅ tried, ⚠️ not tried yet. How and when is [at the bottom](#what-was-tried).
 
@@ -21,23 +22,27 @@ Only you have these. Check them now, while the server works.
       **not in this public repository**:
 
   ```text
-  cat /etc/fstab; sudo cat /etc/netplan/*.yaml; cat /etc/sysctl.d/*.conf; systemctl cat k3s
+  cat /etc/fstab; sudo cat /etc/netplan/*.yaml; cat /etc/sysctl.d/*.conf; systemctl cat k3s; sudo k3s kubectl get nodes
   ```
 
 - [ ] A spare SSD (250 GB or more) and a USB stick for the Ubuntu installer.
 
 ## 1. New SSD and Ubuntu ⚠️
 
-1. Switch the server off and swap the SSD. **Unplug the three media disks** until Ubuntu is installed, so the installer can't erase them.
-2. Install Ubuntu Server 24.04 LTS (the old server had 22.04) on the new SSD. Turn on "Install OpenSSH server".
-3. Name the server exactly as `kubernetes.io/hostname` says in [`gitops/otbr/deployment.yaml`](../gitops/otbr/deployment.yaml).
+1. The home's DNS server (the ad blocker) runs on this server, so without it nothing on the home network can open a web page.
+   In the router's DHCP settings, write down the DNS server and clear the field, then reconnect your computer. Put it back after step 9.
+2. Switch the server off and swap the SSD. **Unplug the three media disks** until Ubuntu is installed, so the installer can't erase them.
+3. Install Ubuntu Server 24.04 LTS (the old server had 22.04) on the new SSD. Turn on "Install OpenSSH server".
+4. Name the server exactly as `kubernetes.io/hostname` says in [`gitops/otbr/deployment.yaml`](../gitops/otbr/deployment.yaml).
    With another name the smart-home radio (Thread) and Matter never start.
-4. The server needs its old address: `k8sServiceHost` in [`gitops/cilium/kustomization.yaml`](../gitops/cilium/kustomization.yaml).
+5. The server needs its old address: `k8sServiceHost` in [`gitops/cilium/kustomization.yaml`](../gitops/cilium/kustomization.yaml).
    The router gives it to the same mainboard by itself. With a new mainboard, change the address reservation in the router.
-   The server must ask the router for names (DNS), not the ad blocker: the ad blocker runs on this server.
-5. Switch off, plug the media disks back in, switch on.
+   The server itself must always ask the router for names (DNS), never the ad blocker.
+6. Switch off, plug the media disks back in, switch on.
+7. From your computer: `ssh <user>@<address>`. If it refuses because "remote host identification has changed" (it's a new installation),
+   run `ssh-keygen -R <address>` and try again.
 
-Log in and become the administrator. Stay in this window until the end. If it closes, paste these two blocks again, and from step 5 on
+Become the administrator. Stay in this window until the end. If it closes, paste these two blocks again, and from step 5 on
 also `cd /root/k8s-at-home`, the token (step 5) and the key to the backups (step 6).
 
 ```sh
@@ -50,7 +55,7 @@ export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 R=/mnt/hdd2/.backups/restic
 ```
 
-**Check:** `hostname` and `ip -4 addr` show the right name and address. `df -h /` shows nearly the whole SSD. If it shows only about
+**Check:** `hostname` and `ip -4 addr` show the right name and address, `resolvectl dns` shows only the router. `df -h /` shows nearly the whole SSD. If it shows only about
 100 GB, run `lvextend -r -l +100%FREE "$(findmnt -no SOURCE /)"`.
 
 ## 2. Media disks ✅
@@ -60,6 +65,8 @@ apt-get update
 apt-get install -y curl git jq sqlite3 mergerfs
 ```
 
+If it says `Could not get lock`, Ubuntu is updating itself: wait 5 minutes and paste again.
+
 This shows which disk is which. It only looks:
 
 ```sh
@@ -67,7 +74,8 @@ mkdir -p /mnt/look
 for p in $(lsblk -rnpo NAME,FSTYPE | awk '$2=="ext4"{print $1}' | sort -u); do
   findmnt -n "$p" > /dev/null && continue
   mount -o ro "$p" /mnt/look 2> /dev/null || continue
-  what=hdd1
+  what="empty or unknown"
+  [ -d /mnt/look/media ] && what=hdd1
   [ -d /mnt/look/media/immich/library ] && what="hdd0 (photos)"
   [ -d /mnt/look/.backups/restic ] && what="hdd2 (backups)"
   echo "UUID=$(blkid -s UUID -o value "$p")  $what"
@@ -75,8 +83,8 @@ for p in $(lsblk -rnpo NAME,FSTYPE | awk '$2=="ext4"{print $1}' | sort -u); do
 done
 ```
 
-If you have the old `/etc/fstab`, copy its lines for `/mnt/hdd0`, `/mnt/hdd1`, `/mnt/hdd2` and `/data` into the new one.
-If not, fill in the three UUIDs from above and paste:
+**With the old `/etc/fstab`:** open the new one with `nano /etc/fstab` and add the old lines for `/mnt/hdd0`, `/mnt/hdd1`, `/mnt/hdd2`
+and `/data`. **Without it:** fill in the three UUIDs from above and paste both blocks:
 
 ```sh
 HDD0=paste-the-uuid-of-hdd0
@@ -85,21 +93,28 @@ HDD2=paste-the-uuid-of-hdd2
 ```
 
 ```sh
+sed -i -E '\,^[^#]\S*\s+(/mnt/hdd[0-2]|/data)\s,d' /etc/fstab   # removes these lines if you paste this twice
 cat >> /etc/fstab <<EOF
 UUID=$HDD0 /mnt/hdd0 ext4 defaults,nofail 0 2
 UUID=$HDD1 /mnt/hdd1 ext4 defaults,nofail 0 2
 UUID=$HDD2 /mnt/hdd2 ext4 defaults,nofail 0 2
 /mnt/hdd0:/mnt/hdd1:/mnt/hdd2 /data fuse.mergerfs defaults,nofail,allow_other,cache.files=partial,dropcacheonclose=true,category.create=mfs,minfreespace=100G,fsname=mergerfs,x-systemd.requires-mounts-for=/mnt/hdd0,x-systemd.requires-mounts-for=/mnt/hdd1,x-systemd.requires-mounts-for=/mnt/hdd2 0 0
 EOF
-for d in /mnt/hdd0 /mnt/hdd1 /mnt/hdd2 /data; do
+```
+
+**Both ways,** mount the disks and join them into `/data`:
+
+```sh
+for d in /data /mnt/hdd0 /mnt/hdd1 /mnt/hdd2; do
   mkdir -p "$d"
+  mountpoint -q "$d" && umount "$d"
   mountpoint -q "$d" || chattr +i "$d"   # nothing can land on the SSD while a disk is missing
 done
 systemctl daemon-reload
 mount -a
 ```
 
-**Check:** all three must answer, and `/data` must be about as big as the three disks together.
+**Check:** the first line lists the apps, the second shows `backups`, `library` and more, and `/data` is about as big as the three disks together.
 
 ```sh
 ls "$R"
@@ -124,6 +139,8 @@ modprobe ip6table_filter
 sysctl --system > /dev/null
 ```
 
+**Check:** `sysctl net.ipv6.conf.all.forwarding net.ipv6.conf.eno1.accept_ra` says 1 and 2, and `ls /dev/serial/by-id/` shows the radio.
+
 ## 4. Kubernetes and its network ✅
 
 ```sh
@@ -135,6 +152,7 @@ curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.36.1+k3s1 sh -s - server \
   --flannel-backend none --disable-network-policy --disable-kube-proxy
 ```
 
+(`v1.36.1` is the version of December 2026. If your saved `kubectl get nodes` shows a newer one, use that.)
 The server is "NotReady" until the network is in:
 
 ```sh
@@ -172,8 +190,9 @@ until kubectl -n local-path-storage rollout status deployment/local-path-provisi
 kubectl annotate storageclass local-path storageclass.kubernetes.io/is-default-class=true --overwrite
 ```
 
-**Check:** it says `clustersecretstore.../doppler-secret-store condition met`. If it hangs, the token is wrong: press Ctrl+C, delete the
-secret (`kubectl -n external-secrets delete secret doppler-token-auth-api`), then paste the token and create the secret again.
+**Check:** it says `clustersecretstore.../doppler-secret-store condition met`. If nothing happens for 10 minutes, the token is probably wrong:
+press Ctrl+C, run `kubectl -n external-secrets delete secret doppler-token-auth-api`, then paste all three blocks of this step again
+("already exists" messages are normal).
 
 ## 6. Bring back the apps' data ✅
 
@@ -219,7 +238,7 @@ hermes-agent hermes-agent-data 5Gi
 EOF
 while read -r ns claim size; do
   kubectl create namespace "$ns"
-  kubectl apply -f - <<EOT
+  kubectl create -f - <<EOT
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata: {name: $claim, namespace: $ns}
@@ -254,7 +273,8 @@ done < /root/volumes.txt 2>&1 | tee /root/restore.log
 grep -cE '^OK' /root/restore.log; grep -E '^FAILED' /root/restore.log
 ```
 
-**Check:** it ends with `15` and no `FAILED` line. Don't go on with a failed one: its app would start empty.
+**Check:** it ends with `15` and no `FAILED` line. Don't go on with a failed one: its app would start empty. Paste both blocks again
+("already exists" messages are normal).
 
 ### Home Assistant's history: check it ✅
 
@@ -288,16 +308,23 @@ The shared database (Homebox, Questlog, Umami, Hairsera):
 kubectl apply -k argocd-apps/base/apps/postgresql
 until kubectl -n postgresql wait --for=condition=complete job/databases --timeout=10s 2> /dev/null; do sleep 5; done
 restic --no-lock -r "$R/postgresql" dump latest /postgresql-postgresql.sql \
-  | kubectl -n postgresql exec -i postgresql-0 -- psql -q -U hairsera -d hairsera > /root/postgresql.log 2>&1
+  | kubectl -n postgresql exec -i postgresql-0 -- psql -q -U hairsera -d postgres > /root/postgresql.log 2>&1
 kubectl -n postgresql annotate pvc data-postgresql-0 k8up.io/backup=false
 grep ERROR /root/postgresql.log | grep -v 'already exists'
 ```
 
-**Check:** the last line prints nothing.
+**Check:** the last line prints nothing. If it does print something, or the window closed halfway, empty the databases with this and then paste
+the block above again:
+
+```sh
+for d in $(kubectl -n postgresql exec postgresql-0 -- psql -U hairsera -d postgres -XAtc "select datname from pg_database where not datistemplate and datname <> 'postgres'"); do
+  kubectl -n postgresql exec postgresql-0 -- psql -U hairsera -d postgres -c "drop database \"$d\" with (force)"
+done
+```
 
 The photo app's database. The photos themselves are still on their disk.
-First open the pull requests on GitHub: if **#1317** (Immich, "remove the PostgreSQL 17 volume") is still open, merge it and run `git pull`.
-Before that change the database can't start on a new server.
+First open the pull requests on GitHub: if **#1317** (Immich, "remove the PostgreSQL 17 volume") is still open, merge it and run `git pull`,
+also before the date in its title: a new server has no old volume to keep. Without that change the database can't start here.
 
 ```sh
 kubectl create namespace immich
@@ -312,6 +339,7 @@ kubectl -n immich exec deploy/immich-postgres -- psql -U postgres -d immich -c '
 ```
 
 **Check:** the file name has last night's date, no `ERROR` line, and a number close to your number of photos and videos (live photos count twice).
+Something wrong? This block can simply be pasted again.
 
 ## 8. Start everything ✅
 
@@ -323,7 +351,7 @@ Argo CD now installs all apps from this repository. Some fail at first, because 
 Wait 10 minutes, then paste this to start those again. Repeat it every few minutes until the list is empty:
 
 ```sh
-for a in $(kubectl -n argocd get applications -o json | jq -r '.items[] | select(.status.sync.status != "Synced") | .metadata.name'); do
+for a in $(kubectl -n argocd get applications -o json | jq -r '.items[] | select(.status.sync.status != "Synced" or (.status.operationState.phase | IN("Failed", "Error"))) | .metadata.name'); do
   echo "$a"
   kubectl -n argocd get application "$a" -o json \
     | jq '{operation: {sync: {prune: true, syncOptions: (.spec.syncPolicy.syncOptions // [])}}}' > /root/sync.json
@@ -339,11 +367,35 @@ done
       Plex (watch history), Homebox, Seerr. The outside addresses come back by themselves through the Cloudflare tunnel.
 - [ ] The smart home: a Thread device answers in Home Assistant.
 - [ ] The next morning `kubectl get backups.k8up.io -A`: every line `Succeeded`.
-- [ ] Save the new `/etc/fstab` in your password manager.
+- [ ] Put the DNS server back in the router's DHCP settings (step 1). Web pages still open, without ads.
+- [ ] Save the server's settings again (the command in the checklist at the top).
 
-## If the photo disk (hdd0) died too ✅
+## If the photo disk (hdd0) died too ⚠️
 
-Put in the new disk, format it (`mkfs.ext4` on **its** partition, nothing else), add it in step 2, then before step 7:
+Do this after step 1. Formatting erases a disk, so the two good ones stay unplugged until it is done.
+
+1. Switch off, put in the new disk, **unplug the other two media disks**, switch on, log in, `sudo -i`.
+2. `lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINT` lists the disks. The new one is the big one with nothing under FSTYPE. Fill in its name, like `sdb`:
+
+```sh
+N=/dev/paste-the-name
+```
+
+This makes one partition and formats it. It refuses a disk that already has something on it:
+
+```sh
+if [ -n "$(lsblk -nro FSTYPE "$N" | tr -d '[:space:]')" ] || [ "$(lsblk -nro NAME "$N" | wc -l)" != 1 ]; then
+  echo "STOP: $N is not an empty disk"
+else
+  echo ',,L' | sfdisk -q --label gpt "$N"
+  udevadm settle; sleep 2
+  P=$(lsblk -nrpo NAME "$N" | tail -n 1)
+  mkfs.ext4 -q "$P" && echo "HDD0=$(blkid -s UUID -o value "$P")"
+fi
+```
+
+3. Write down the `HDD0=` line. Switch off, plug the other two disks in, switch on, and go on with step 2. It lists the new disk as "empty or unknown".
+4. After step 6, bring back the photos:
 
 ```sh
 mkdir -p /mnt/hdd0/media/immich /mnt/hdd0/torrents
@@ -355,8 +407,9 @@ The films and series on that disk are gone; Radarr and Sonarr can download them 
 
 ## What was tried
 
-All on 24 December 2026. "Test machine" is an empty Ubuntu 24.04 in GitHub's cloud: the commands above were pasted in this order, with
-stand-ins for the disks, the backups and Doppler, and with 15 of the apps (Homebox, the photos, Prowlarr, Seerr and what they need).
+All on 24 December 2026. "Test machine" is an empty Ubuntu 24.04 in GitHub's cloud: a script ran the commands above in this order, with
+stand-ins for the disks, the backups and Doppler, and with 15 of the 41 apps (Homebox, the photos, Prowlarr, Seerr, the backups and what they
+need) plus the Thread radio's volume. The monitoring that the backup app needs was installed separately there.
 
 | Step | Tried | Not tried |
 |---|---|---|
@@ -367,8 +420,8 @@ stand-ins for the disks, the backups and Doppler, and with 15 of the apps (Homeb
 | 5 Doppler, Argo CD | test machine, with a stand-in for Doppler; the real token and the real `RESTIC_PASSWORD` request work | all real passwords on a new server |
 | 6 Apps' data | test machine; **and the real backups** were restored to a scratch folder and checked | starting the real apps on them |
 | 7 Databases | test machine; **and the real dumps** loaded into the same database versions, equal to the live ones | |
-| 8 Start everything | test machine, 15 apps, the "start again" command too | the other 26 apps |
+| 8 Start everything | test machine, 15 apps, the "start again" command and the first new backup too | the other 26 apps |
 | 9 Check | | everything |
-| Photo disk | test machine; **and the real photo backup** restored completely, every photo's checksum right | |
+| Photo disk | test machine; **and the real photo backup** restored completely, every photo's checksum right | formatting a real disk |
 
 Results of the real backups: [decision 0002](decisions/0002-backups-k8up-restic-local.md#restore-test-2026-12-24).
