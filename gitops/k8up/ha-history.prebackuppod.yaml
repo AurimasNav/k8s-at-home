@@ -1,0 +1,60 @@
+# Home Assistant's history database is written to all the time, so the plain file copy in the nightly
+# backup is sometimes damaged (3 of 17 snapshots on 2026-12-24). This pod copies it with SQLite's own
+# online backup, checks the copy and streams it into restic as /home-assistant-history.db.
+# The live file is only read. A damaged copy or an error fails the backup job (alert K8upJobFailed).
+apiVersion: k8up.io/v1
+kind: PreBackupPod
+metadata:
+  name: ha-history
+  namespace: home-assistant
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  backupCommand: python3 /scripts/ha_history_copy.py
+  fileExtension: .db
+  pod:
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: history
+        image: python:3.15.3-alpine3.24
+        command: ["sleep", "86400"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+        volumeMounts:
+        - name: config
+          mountPath: /config
+          readOnly: true
+        - name: scripts
+          mountPath: /scripts
+          readOnly: true
+        - name: copy
+          mountPath: /copy
+      volumes:
+      - name: config
+        persistentVolumeClaim:
+          claimName: home-assistant-home-assistant-0
+          readOnly: true
+      - name: scripts
+        configMap:
+          name: ha-history-copy
+      - name: copy
+        emptyDir:
+          sizeLimit: 3Gi

@@ -276,29 +276,26 @@ grep -cE '^OK' /root/restore.log; grep -E '^FAILED' /root/restore.log
 **Check:** it ends with `15` and no `FAILED` line. Don't go on with a failed one: its app would start empty. Paste both blocks again
 ("already exists" messages are normal).
 
-### Home Assistant's history: check it ✅
+### Home Assistant's history: use the clean copy ⚠️
 
-This one file is copied while Home Assistant writes to it, and some copies are damaged (3 of 17 in December 2026). The settings are not affected.
+The history file that came back with the volume was copied while Home Assistant was writing to it, so it can be damaged. Every backup from
+25 December 2026 on also holds a clean copy, checked before it was saved. Put that one in its place:
 
 ```sh
 H=$(ls -d /opt/local-path-provisioner/*_home-assistant_home-assistant-home-assistant-0)
-sqlite3 "$H/home-assistant_v2.db" 'pragma quick_check(5)'
+restic --no-lock -r "$R/home-assistant" dump --path /home-assistant-history.db latest /home-assistant-history.db > /root/history.db
+sqlite3 /root/history.db 'pragma quick_check(5)'
 ```
 
-If it says `ok`, go on to step 7. If it says anything else, take only the history from the night before. Copy the ID of that night from
-the list (step 6, `snapshots`):
-
-```sh
-S=paste-the-id
-```
+If it says `ok`:
 
 ```sh
 rm -f "$H"/home-assistant_v2.db*
-restic --no-lock -r "$R/home-assistant" restore "$S:/data/home-assistant-home-assistant-0" --include '/home-assistant_v2.db*' --target "$H"
-sqlite3 "$H/home-assistant_v2.db" 'pragma quick_check(5)'
+mv /root/history.db "$H/home-assistant_v2.db"
 ```
 
-Not `ok` again: use the night before that one.
+If it says anything else, keep the file that is already there and check it the same way (`sqlite3 "$H/home-assistant_v2.db" ...`). The
+settings are not affected either way.
 
 ## 7. Bring back the databases ✅
 

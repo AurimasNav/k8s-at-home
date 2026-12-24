@@ -51,8 +51,9 @@
   cheap hedge.
 - **Until the second disk is added, backups share the disk with the data** and only cover logical loss.
 - Home Assistant's recorder database is SQLite and is copied live, so that file may restore
-  inconsistent. It does: 3 of the 17 snapshots held a damaged copy on 2026-12-24. HA makes no backups of
-  its own here (there is no `/config/backups`), so a restore takes that one file from an earlier night.
+  inconsistent (3 of the 17 snapshots on 2026-12-24). Since 2026-12-25 a pre-backup pod
+  (`gitops/k8up/ha-history.prebackuppod.yaml`) also saves a consistent, checked copy as
+  `/home-assistant-history.db`; restore that one.
 - `data-postgresql-0` was annotated `k8up.io/backup=false` with kubectl on 2026-10-24. It comes from the
   StatefulSet's `volumeClaimTemplates`, which cannot be changed in git on an existing StatefulSet.
   Re-apply the annotation if the PVC is ever recreated.

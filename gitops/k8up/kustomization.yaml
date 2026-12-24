@@ -9,7 +9,17 @@ resources:
 - ./restic.clusterexternalsecret.yaml
 - ./schedules.yaml
 - ./hermes-essentials.prebackuppod.yaml
+- ./ha-history.prebackuppod.yaml
 - ./monitoring.yaml
+
+configMapGenerator:
+- name: ha-history-copy
+  namespace: home-assistant
+  files:
+  - scripts/ha_history_copy.py
+  options:
+    # kustomize does not rewrite names inside a PreBackupPod
+    disableNameSuffixHash: true
 
 helmGlobals:
   chartHome: charts
