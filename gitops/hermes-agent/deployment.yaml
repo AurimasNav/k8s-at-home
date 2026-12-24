@@ -43,7 +43,10 @@ spec:
         volumeMounts:
         - name: tools
           mountPath: /tools
-      # placeholders stay literal in config.yaml; Hermes resolves them from env at connect time
+      # Placeholders stay literal in config.yaml; Hermes resolves them from env at connect time.
+      # Since v1.0.8 Hermes hides every variable named in an MCP server's headers from the commands and
+      # cron scripts it starts. So the header uses HA_MCP_TOKEN, a second name for the same token (env of
+      # the main container), and HA_TOKEN stays visible to heating_check.py and renovate_automerge.py.
       - name: mcp-config
         image: nousresearch/hermes-agent:latest
         command: ["sh", "-c"]
@@ -56,7 +59,7 @@ spec:
         # at the next pod start.
         - >-
           hermes config set mcp_servers.home_assistant.url '${HA_URL}/api/mcp' &&
-          hermes config set mcp_servers.home_assistant.headers.Authorization 'Bearer ${HA_TOKEN}' &&
+          hermes config set mcp_servers.home_assistant.headers.Authorization 'Bearer ${HA_MCP_TOKEN}' &&
           hermes config set model.default claude-opus-5-6 &&
           hermes config set agent.reasoning_effort xhigh &&
           hermes config set display.platforms.telegram.tool_progress off &&
@@ -178,6 +181,12 @@ spec:
           value: "1000"
         - name: HERMES_GID
           value: "1000"
+        # same value as HA_TOKEN, for the Home Assistant MCP header only (see the mcp-config step)
+        - name: HA_MCP_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: hermes-agent
+              key: HA_TOKEN
         envFrom:
         - configMapRef:
             name: hermes-agent
