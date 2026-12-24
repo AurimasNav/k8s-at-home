@@ -1,0 +1,79 @@
+# Sonarr is reachable from the internet, so it may only reach what it needs. Someone who breaks in gets
+# no further than that: not to the alerts, the metrics, the Kubernetes API, the home network or any app
+# not listed here (their public addresses stay open to it, as to any visitor).
+# Egress rules only: everything coming in (the website through the gateway, kubelet probes, Hermes,
+# other apps) works as if this file weren't here. Don't add an ingress rule with a `from`: gateway traffic
+# has Cilium's reserved "ingress" identity, which a standard NetworkPolicy can't name, so the website would
+# be cut off.
+# Ports are the pods' own ports, behind their Services. Pods have IPv4 only.
+# k8up's backup pods have no "app" label, so they aren't selected.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sonarr
+spec:
+  podSelector:
+    matchLabels:
+      app: sonarr
+  policyTypes:
+  - Egress
+  egress:
+  # DNS
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+  # Prowlarr: searches and torrent files from every tracker
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: prowlarr
+      podSelector:
+        matchLabels:
+          app: prowlarr
+    ports:
+    - port: 9696
+      protocol: TCP
+  # qBittorrent: downloads
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: qbittorrent
+      podSelector:
+        matchLabels:
+          app: qbittorrent
+    ports:
+    - port: 8080
+      protocol: TCP
+  # Plex: library refresh after an import
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: plex
+      podSelector:
+        matchLabels:
+          app: plex
+    ports:
+    - port: 32400
+      protocol: TCP
+  # The internet, not private addresses: series data and posters, Google sign-in, update check.
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 169.254.0.0/16
+        - 100.64.0.0/10
+    ports:
+    - port: 443
+      protocol: TCP

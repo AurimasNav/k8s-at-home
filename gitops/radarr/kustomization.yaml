@@ -4,6 +4,7 @@ kind: Kustomization
 resources:
 - ./deployment.yaml
 - ./httproute.yaml
+- ./networkpolicy.yaml
 - ./service.yaml
 - ./configmap.yaml
 - ./externalsecret.yaml
