@@ -1,0 +1,59 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: wall-test
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 180
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: wall-test
+            # Same image as telegram-dl and cleanuparr-setup, so it is already on the node.
+            image: python:3.15.3-alpine3.24
+            command: ["python3", "/test/walltest.py"]
+            env:
+            - name: WALL_APP
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            # The pod has the app's "app" label, so the app's Service selects it too. It must never
+            # become ready, or it would get a share of the real visitors.
+            readinessProbe:
+              exec:
+                command: ["false"]
+            resources:
+              requests:
+                cpu: 10m
+                memory: 24Mi
+              limits:
+                memory: 96Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+            volumeMounts:
+            - name: test
+              mountPath: /test
+              readOnly: true
+          volumes:
+          - name: test
+            configMap:
+              name: wall-test
