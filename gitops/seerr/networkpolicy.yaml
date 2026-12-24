@@ -1,0 +1,123 @@
+# Seerr is reachable from the internet (sync.lt), so it may only reach what it needs. Someone who breaks in
+# gets no further than that: not to the alerts, the metrics, the Kubernetes API, the home network or any app
+# not listed here.
+# Egress rules only: everything coming in (the website through the gateway, kubelet probes, Hermes,
+# other apps) works as if this file weren't here. Don't add ingress rules: gateway traffic has Cilium's
+# reserved "ingress" identity, which a standard NetworkPolicy can't name, so they'd cut the website off.
+# Ports are the pods' own ports, behind their Services. Pods have IPv4 only.
+# k8up's backup pods have no "app" label, so they aren't selected.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: seerr
+spec:
+  podSelector:
+    matchLabels:
+      app: seerr
+  policyTypes:
+  - Egress
+  egress:
+  # DNS
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+  # Plex: libraries, users, what is available
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: plex
+      podSelector:
+        matchLabels:
+          app: plex
+    ports:
+    - port: 32400
+      protocol: TCP
+  # Radarr
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: radarr
+      podSelector:
+        matchLabels:
+          app: radarr
+    ports:
+    - port: 7878
+      protocol: TCP
+  # Radarr LT
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: radarr-lt
+      podSelector:
+        matchLabels:
+          app: radarr-lt
+    ports:
+    - port: 7878
+      protocol: TCP
+  # Radarr RU
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: radarr-ru
+      podSelector:
+        matchLabels:
+          app: radarr-ru
+    ports:
+    - port: 7878
+      protocol: TCP
+  # Sonarr
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: sonarr
+      podSelector:
+        matchLabels:
+          app: sonarr
+    ports:
+    - port: 8989
+      protocol: TCP
+  # Sonarr LT
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: sonarr-lt
+      podSelector:
+        matchLabels:
+          app: sonarr-lt
+    ports:
+    - port: 8989
+      protocol: TCP
+  # Sonarr RU
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: sonarr-ru
+      podSelector:
+        matchLabels:
+          app: sonarr-ru
+    ports:
+    - port: 8989
+      protocol: TCP
+  # The internet, not private addresses: plex.tv sign-in and watchlists, TMDB, ratings,
+  # Telegram notifications.
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 169.254.0.0/16
+        - 100.64.0.0/10
+    ports:
+    - port: 443
+      protocol: TCP
