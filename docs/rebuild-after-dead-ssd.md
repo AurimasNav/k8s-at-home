@@ -55,8 +55,8 @@ export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 R=/mnt/hdd2/.backups/restic
 ```
 
-**Check:** `hostname` and `ip -4 addr` show the right name and address, `resolvectl dns` shows only the router. `df -h /` shows nearly the whole SSD. If it shows only about
-100 GB, run `lvextend -r -l +100%FREE "$(findmnt -no SOURCE /)"`.
+**Check:** `hostname` and `ip -4 addr` show the right name and address, `resolvectl dns` shows only the router, and `df -h /` shows
+nearly the whole SSD. If it shows only about 100 GB, run `lvextend -r -l +100%FREE "$(findmnt -no SOURCE /)"`.
 
 ## 2. Media disks ✅
 
