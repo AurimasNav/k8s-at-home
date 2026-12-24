@@ -12,6 +12,8 @@
 #   cad/            3D designs
 #   jobs/           scripts and state of its one-off jobs
 # Not saved: chats newer than the last state.db copy in backups/ (state.db itself is ~1 GB and in use).
+# Every name in backupCommand must exist: a missing one makes tar exit 1, and k8up then drops that
+# whole night's backup (alert K8upJobFailed). Removing a folder from the PVC means removing it here too.
 # k8up starts this pod at backup time, runs backupCommand in it, streams the tar into restic as one
 # file and deletes the pod. The PVC itself is annotated k8up.io/backup: "false" (gitops/hermes-agent/pvc.yaml).
 apiVersion: k8up.io/v1

@@ -48,6 +48,7 @@ Secrets come from the environment only: GH_TOKEN or HERMES_GITHUB_TOKEN, HA_URL,
 import argparse
 import calendar
 import datetime
+import fcntl
 import json
 import os
 import re
@@ -66,6 +67,7 @@ REQUIRED_CHECKS = ("Lint", "Render", "Security")
 BAD_CONCLUSIONS = {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"}
 HERMES_NS, HERMES_DEPLOY, HERMES_APP_PATH = "hermes-agent", "hermes-agent", "gitops/hermes-agent/"
 ROLLOUT_TIMEOUT = 15 * 60
+BASELINE_TRIES = 9            # x POLL: how long a workload may take to come back before the merge
 DEGRADED_GRACE = 5 * 60       # s an app may be Degraded during its rollout before that counts as failed
 RUN_BUDGET = 30 * 60
 POLL = 15
@@ -330,17 +332,35 @@ def problems(ns):
 def app_state(app):
     """What to compare a rollout with, taken right before the merge."""
     ns = app["spec"]["destination"].get("namespace") or "default"
-    return {"health": app.get("status", {}).get("health", {}).get("status"), "problems": problems(ns)}
+    h = app.get("status", {}).get("health", {})
+    return {"health": h.get("status"), "cause": h.get("message") or "", "problems": problems(ns)}
 
 
 def baseline(name):
     """app_state() of an app, or None when the cluster doesn't answer (then the merge time decides)."""
-    for _ in range(3):
+    state = None
+    for i in range(BASELINE_TRIES):
+        if i:
+            time.sleep(POLL)
         try:
-            return app_state(kubectl_json("-n", "argocd", "get", "application", name))
+            state = app_state(kubectl_json("-n", "argocd", "get", "application", name))
         except Exception:  # noqa: BLE001
-            time.sleep(5)
-    return None
+            if i >= 2:
+                break
+            continue
+        # A workload that restarts at this very moment isn't "already broken": give it 2 min to come back
+        if state["health"] != "Progressing" and not any(k == p["owner"] for k, p in state["problems"].items()):
+            break
+    return state
+
+
+def other_cause(cause, base):
+    """An app that was Degraded before is Degraded by something else now ("Caused by <group>/<Kind>:<ns>/<name>")."""
+    was = (base or {}).get("cause")
+    if not cause or not was or cause == was:
+        return False
+    m = re.search(r"(\w+):\S*/(\S+)$", cause)
+    return not m or f"{m.group(1)}/{m.group(2)}" not in {p["owner"] for p in base["problems"].values()}
 
 
 def split_problems(now, base, merged_at):
@@ -409,13 +429,15 @@ def wait_rollout(name, sha, deadline, base=None, merged_at=""):
                 except Exception as e:  # noqa: BLE001
                     new = [str(e)]
             known = f"; already broken before the merge: {', '.join(old[:4])}" if old else ""
-            # An app that was Degraded before may stay so: its parts are checked one by one above
-            healthy = health == "Healthy" or (health == "Degraded" and was == health)
+            # An app that was Degraded before may stay so, for the same reason: its workloads are checked one
+            # by one above, other parts (an ExternalSecret, a Certificate) only show up as Argo's cause
+            cause = st.get("health", {}).get("message") or ""
+            healthy = health == "Healthy" or (health == "Degraded" and was == health and not other_cause(cause, base))
             settled = sync == "Synced" and phase == "Succeeded" and not new
             if health == "Degraded" and not healthy:
                 degraded_since = degraded_since or time.monotonic()
                 if time.monotonic() - degraded_since >= DEGRADED_GRACE:
-                    return False, (f"app Degraded on {rev[:7]} for {DEGRADED_GRACE // 60} min, it was {was or 'not checked'} "
+                    return False, (f"app Degraded on {rev[:7]} ({cause or 'no cause given'}) for {DEGRADED_GRACE // 60} min, it was {was or 'not checked'} "
                                    f"before the merge" + (f" | not ready: {', '.join(new[:4])}" if new else "") + known)
             else:
                 degraded_since = None
@@ -525,6 +547,18 @@ First line: ✅ or ⚠️ verdict. Then one line per step, and say what failed. 
 """
 
 
+def merge_tool_running():
+    """True while a merge tool holds its lock; a killed one has released it."""
+    try:
+        with open(os.path.join(COORD, ".merge.lock")) as f:
+            fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def batch_leftovers(open_prs):
     """Report lines for open PRs of merge_batch_when_idle.py."""
     out = []
@@ -534,9 +568,9 @@ def batch_leftovers(open_prs):
             age = int(time.time() - opened) // 60
             when = datetime.datetime.fromtimestamp(opened, zoneinfo.ZoneInfo("Europe/Vilnius")).strftime("%d %b %H:%M")
             out.append(f"#{p['number']} {p['title']} — opened {when} ({age} min ago): "
-                       + ("a Hermes merge is probably running right now" if age < 60 else
+                       + ("a Hermes merge is running right now" if merge_tool_running() else
                           "OPEN BATCH PR, left by an interrupted Hermes merge; nothing of it is in main. The PRs it lists are "
-                          "still open; the next Hermes merge removes it"))
+                          "still open; the next batch run (merge_batch_when_idle.py) removes it"))
     return out
 
 
