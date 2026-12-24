@@ -3,9 +3,9 @@ kind: PersistentVolumeClaim
 metadata:
   name: hermes-agent-data
   annotations:
-    # Not backed up as a whole: k8up's PreBackupPod hermes-essentials (gitops/k8up) streams only
-    # cron jobs, lists, plans, the coordination board and rollback files. The rest is in git or
-    # can be rebuilt (Aurimas, 2026-11-03).
+    # Not backed up as a whole: k8up's PreBackupPod hermes-essentials (gitops/k8up) streams the
+    # folders that exist only here (skills, memories, plans, lists, 3D designs, ...; listed there).
+    # The rest can be rebuilt (Aurimas, 2026-11-03).
     k8up.io/backup: "false"
 spec:
   accessModes:

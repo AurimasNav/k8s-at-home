@@ -1,11 +1,19 @@
-# Hermes: back up only what git can't rebuild. Everything else on the hermes-agent-data PVC
-# (skills, memories, sessions, caches, venvs, tools) is either in git or can be recreated, so it
-# isn't worth 24 GB read and ~3 GB added every night (Aurimas, 2026-11-03).
+# Hermes: back up what exists only on the hermes-agent-data PVC. The rest of it (caches, venvs, tools,
+# logs, scratch) can be recreated, so it isn't worth 24 GB read and ~3 GB added every night
+# (Aurimas, 2026-11-03).
 #   cron/jobs.json  ad-hoc cron jobs (the git-listed ones are recreated by cron-sync anyway)
 #   lists/          Aleksandra's lists and garden plan
 #   plans/          handover notes and plans
-#   coordination/   cross-session board and its scripts
-#   backups/        rollback files (router, Plex sharing, GitHub settings)
+#   coordination/   cross-session board and the merge tools
+#   backups/        rollback files (router, Plex sharing, GitHub settings) and the copies of state.db
+#                   and config.yaml made before each Hermes update
+#   skills/         what Hermes has learned to do here; the skills written here are in no repo or image
+#   memories/       its notes about the house and its people; SOUL.md: its character
+#   cad/            3D designs
+#   jobs/           scripts and state of its one-off jobs
+# Not saved: chats newer than the last state.db copy in backups/ (state.db itself is ~1 GB and in use).
+# Every name in backupCommand must exist: a missing one makes tar exit 1, and k8up then drops that
+# whole night's backup (alert K8upJobFailed). Removing a folder from the PVC means removing it here too.
 # k8up starts this pod at backup time, runs backupCommand in it, streams the tar into restic as one
 # file and deletes the pod. The PVC itself is annotated k8up.io/backup: "false" (gitops/hermes-agent/pvc.yaml).
 apiVersion: k8up.io/v1
@@ -16,7 +24,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
 spec:
-  backupCommand: tar -cf - -C /opt/data cron/jobs.json lists plans coordination backups
+  backupCommand: tar -cf - -C /opt/data cron/jobs.json lists plans coordination backups skills memories SOUL.md cad jobs
   fileExtension: .tar
   pod:
     spec:
