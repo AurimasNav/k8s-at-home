@@ -397,7 +397,8 @@ fi
 ```sh
 mkdir -p /mnt/hdd0/media/immich /mnt/hdd0/torrents
 restic --no-lock -r "$R/immich" restore latest:/data/immich-library --target /mnt/hdd0/media/immich
-chown 1000:1000 /mnt/hdd0/media /mnt/hdd0/media/immich /mnt/hdd0/torrents
+chown -R 3001:3001 /mnt/hdd0/media/immich && chmod 750 /mnt/hdd0/media/immich
+chown 1000:1000 /mnt/hdd0/media /mnt/hdd0/torrents
 ```
 
 The films and series on that disk are gone; Radarr and Sonarr can download them again.

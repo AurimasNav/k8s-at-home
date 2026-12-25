@@ -23,8 +23,10 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
+        # Its own user, not the 1000 of the other media apps: the library folder is 0750, so only
+        # Immich writes to it and only group 3001 (Plex) reads it (library-pv.yaml).
+        runAsUser: 3001
+        runAsGroup: 3001
         seccompProfile:
           type: RuntimeDefault
       # Writes /config/immich.json = config/immich.json (git) + the Google OAuth client (Doppler).
