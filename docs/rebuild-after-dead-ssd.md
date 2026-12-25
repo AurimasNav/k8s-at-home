@@ -147,12 +147,13 @@ sysctl --system > /dev/null
 git clone https://github.com/AurimasNav/k8s-at-home.git
 cd /root/k8s-at-home
 curl -fsSL https://get.helm.sh/helm-v3.22.2-linux-amd64.tar.gz | tar -xz -C /usr/local/bin --strip-components=1 linux-amd64/helm
-curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.36.1+k3s1 sh -s - server \
+curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.36.8+k3s1 sh -s - server \
   --disable servicelb --disable traefik --disable local-storage --write-kubeconfig-mode 644 \
   --flannel-backend none --disable-network-policy --disable-kube-proxy
 ```
 
-(`v1.36.1` is the version of December 2026. If your saved `kubectl get nodes` shows a newer one, use that.)
+(Keep `--disable local-storage`: k3s's own storage helper crashes next to the one from this repo.
+`v1.36.8` is the version of December 2026. If your saved `kubectl get nodes` shows a newer one, use that.)
 The server is "NotReady" until the network is in:
 
 ```sh
@@ -414,7 +415,7 @@ need) plus the Thread radio's volume. The monitoring that the backup app needs w
 | 1 New SSD, Ubuntu | | everything |
 | 2 Media disks | test machine; the pool's options are the ones the server uses | the real disks |
 | 3 Smart home settings | the settings are accepted on the test machine | the radio and the Thread network |
-| 4 Kubernetes, network | test machine | |
+| 4 Kubernetes, network | test machine, with v1.36.1 | v1.36.8 on a new server (the real one was updated to it) |
 | 5 Doppler, Argo CD | test machine, with a stand-in for Doppler; the real token and the real `RESTIC_PASSWORD` request work | all real passwords on a new server |
 | 6 Apps' data | test machine; **and the real backups** were restored to a scratch folder and checked | starting the real apps on them |
 | 7 Databases | test machine; **and the real dumps** loaded into the same database versions, equal to the live ones | |
