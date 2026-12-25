@@ -1,6 +1,6 @@
 # Matter-over-Thread Setup on k3s
 
-This document covers the host-level and workload configuration required to run Home Assistant with Matter-over-Thread support using OTBR (OpenThread Border Router) and python-matter-server on k3s.
+This document covers the host-level and workload configuration required to run Home Assistant with Matter-over-Thread support using OTBR (OpenThread Border Router) and matter-server on k3s.
 
 ## Architecture
 
@@ -8,17 +8,17 @@ This document covers the host-level and workload configuration required to run H
  Phone (BLE)          LAN (eno1)              Thread mesh (wpan0)
      |                    |                         |
      v                    v                         v
- HA Companion -----> Home Assistant -----> python-matter-server
+ HA Companion -----> Home Assistant -----> matter-server
                      (hostNetwork)          (hostNetwork)
                           |                         |
                           +-----> OTBR (hostNetwork) <----> Nabu Casa ZBT-2
                                   mdnsd + ot-ctl           (USB Thread radio)
 ```
 
-All three workloads (Home Assistant, OTBR, python-matter-server) run with `hostNetwork: true` on the same node so they share the host's network namespace. This is required because:
+All three workloads (Home Assistant, OTBR, matter-server) run with `hostNetwork: true` on the same node so they share the host's network namespace. This is required because:
 
 - **OTBR** needs direct access to the backbone interface (`eno1`) for border routing between Thread and LAN, the TUN device for wpan0, and the USB radio device.
-- **python-matter-server** uses CHIP SDK's `minimal_mdns` which binds UDP port 5353 for multicast DNS. mDNS multicast does not cross Kubernetes pod network boundaries.
+- **matter-server** has its own mDNS, which binds UDP port 5353 for multicast DNS. mDNS multicast does not cross Kubernetes pod network boundaries.
 - **Home Assistant** needs to reach both services and handle BLE commissioning from companion apps.
 
 ## Host Prerequisites
@@ -98,7 +98,8 @@ The device path (e.g., `/dev/serial/by-id/usb-Nabu_Casa_ZBT-2_DCB4D9124108-if00`
 
 ### OTBR
 
-- `hostNetwork: true` with `privileged: true`
+- [matterjs-server](https://github.com/matter-js/matterjs-server), the successor of python-matter-server; it converted the old data on its first start
+- `hostNetwork: true`, runs as user 1000 without extra rights except `NET_RAW` for ping
 - `BACKBONE_IF=eno1` - the host's LAN interface
 - `FIREWALL=0`, `NAT64=0` - disabled to avoid complexity
 - USB radio mounted from `/dev/serial/by-id/...` to `/dev/ttyACM0`
@@ -107,12 +108,13 @@ The device path (e.g., `/dev/serial/by-id/usb-Nabu_Casa_ZBT-2_DCB4D9124108-if00`
 - No `postStart` hook: the OMR route comes from otbr-agent's SLAAC address on wpan0 (see IPv6 Route for Thread OMR Prefix)
 - Runs `mdnsd` (Apple mDNS daemon) which advertises `_meshcop._udp` for border router discovery
 
-### python-matter-server
+### matter-server
 
-- `hostNetwork: true` with `privileged: true`
-- `--primary-interface=eno1` - tells the CHIP SDK which interface to use for mDNS advertisements and link-local addresses
-- Uses CHIP SDK's `minimal_mdns` on UDP port 5353 for device discovery
-- Both OTBR's `mdnsd` and matter-server's `minimal_mdns` can coexist on port 5353 via Linux `SO_REUSEPORT` for UDP multicast
+- [matterjs-server](https://github.com/matter-js/matterjs-server), the successor of python-matter-server; it converted the old data on its first start
+- `hostNetwork: true`, runs as user 1000 without extra rights except `NET_RAW` for ping
+- `--primary-interface=eno1` - tells the server which interface to use for mDNS advertisements and link-local addresses
+- Has its own mDNS on UDP port 5353 for device discovery
+- Both OTBR's `mdnsd` and matter-server's mDNS can coexist on port 5353 via Linux `SO_REUSEPORT` for UDP multicast
 - PVC for `/data` to persist node credentials and commissioning state
 - Startup "Failed to advertise records" errors on `lxc*`/`cilium_*` interfaces are harmless — these CNI interfaces don't support IPv6 multicast; the eno1 endpoint works correctly
 
@@ -147,8 +149,8 @@ Both iOS and Android companion apps need the internal URL set to `http://<host-i
 2. Phone discovers the Thread border router via mDNS (`_meshcop._udp`)
 3. Phone shares Thread credentials with the device over BLE
 4. Device joins the Thread network and gets a mesh-local IPv6 address
-5. Phone hands off to HA, which delegates to python-matter-server
-6. python-matter-server discovers the device via mDNS on the Thread/LAN boundary
+5. Phone hands off to HA, which delegates to matter-server
+6. matter-server discovers the device via mDNS on the Thread/LAN boundary
 7. IPv6 traffic flows: matter-server (host network) sends straight out of wpan0 from the host's OMR address (route `<omr-prefix>/64 dev wpan0 metric 64`) -> Thread device
 
 Steps 6-7 need the IPv6 sysctl settings: forwarding lets OTBR route between Thread and the LAN, and route-info acceptance gives the host the fallback route through other border routers when OTBR is down.

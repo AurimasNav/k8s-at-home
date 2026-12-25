@@ -13,7 +13,7 @@ misconfigurations:
     paths: [gitops/otbr/deployment.yaml, gitops/matter-server/deployment.yaml]
     statement: Thread border router and Matter server need host networking (IPv6, mDNS).
   - id: KSV-0017
-    paths: [gitops/otbr/deployment.yaml, gitops/matter-server/deployment.yaml]
+    paths: [gitops/otbr/deployment.yaml]
     statement: privileged is needed for the USB radio and IPv6 sysctls.
   - id: KSV-0017
     paths: [gitops/smartctl-exporter/daemonset.yaml]
