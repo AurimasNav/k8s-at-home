@@ -1,5 +1,5 @@
-# The maintained Unbound image (mvance/unbound had its last release in October 2024). Unlike the old
-# one it also validates DNSSEC. Settings: resolver.conf, on top of the image's own unbound.conf.
+# Unbound: recursive resolver with DNSSEC validation. Settings: resolver.conf, on top of the image's
+# own unbound.conf.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -72,27 +72,3 @@ spec:
       - name: config
         configMap:
           name: resolver-config
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: resolver
-  namespace: unbound
-  labels:
-    app: resolver
-spec:
-  # fixed, because Blocky's config names it
-  clusterIP: 10.43.0.53
-  selector:
-    app: resolver
-  ports:
-  - name: dns-tcp
-    port: 53
-    protocol: TCP
-    targetPort: dns-tcp
-    appProtocol: domain
-  - name: dns-udp
-    port: 53
-    protocol: UDP
-    targetPort: dns-udp
-    appProtocol: domain

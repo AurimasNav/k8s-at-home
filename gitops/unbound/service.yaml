@@ -19,32 +19,8 @@ spec:
     protocol: UDP
     targetPort: dns-udp
     appProtocol: domain
-  # the maintained image (resolver.yaml); the old pods are behind unbound-old below
+  # resolver.yaml
   selector:
     app: resolver
   type: LoadBalancer
   externalTrafficPolicy: Local
----
-# Blocky's second upstream for a day after the move, then removed together with the old image.
-apiVersion: v1
-kind: Service
-metadata:
-  name: unbound-old
-  namespace: unbound
-  labels:
-    app: unbound
-spec:
-  clusterIP: 10.43.0.54
-  selector:
-    app: unbound
-  ports:
-  - name: dns-tcp
-    port: 53
-    protocol: TCP
-    targetPort: dns-tcp
-    appProtocol: domain
-  - name: dns-udp
-    port: 53
-    protocol: UDP
-    targetPort: dns-udp
-    appProtocol: domain
