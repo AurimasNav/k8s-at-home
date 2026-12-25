@@ -32,7 +32,7 @@ template:
       - climate.ac_bedroom
       - climate.ac_gaming
       hours: 1
-      text: no data for over an hour. Try reloading SmartThings in Settings > Devices & services.
+      text: no data for over an hour. Samsung has ended the free access SmartThings used, so reloading it does not help.
     - name: Heat pump
       entities:
       - sensor.alarm_45001
