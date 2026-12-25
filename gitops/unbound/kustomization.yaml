@@ -2,9 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
-- ./deployment.yaml
 - ./service.yaml
-- ./configmap.yaml
 - ./resolver.yaml
 
 configMapGenerator:
@@ -12,8 +10,3 @@ configMapGenerator:
   namespace: unbound
   files:
   - resolver.conf
-- name: root-hints
-  files:
-  - root.hints=https://www.internic.net/domain/named.root
-  options:
-    disableNameSuffixHash: true

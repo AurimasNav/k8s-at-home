@@ -13,7 +13,6 @@ upstreams:
   groups:
     default:
       - 192.168.1.154 # Unbound LoadBalancer (gitops/unbound)
-      - 10.43.0.54 # the old Unbound image, until it is removed (gitops/unbound/service.yaml)
   # Names Unbound hasn't cached are resolved recursively; the 2s default is tight.
   timeout: 5s
 connectIPVersion: v4
