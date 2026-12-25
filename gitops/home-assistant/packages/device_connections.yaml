@@ -28,11 +28,11 @@ template:
     watched:
     - name: Air conditioners
       entities:
-      - climate.ac_living_room
-      - climate.ac_bedroom
-      - climate.ac_gaming
+      - climate.samsung_airconditioner_tp1x_da_ac_rac_01001_0000
+      - climate.bedroom_ac_bedroom
+      - climate.gaming_ac_gaming
       hours: 1
-      text: no data for over an hour. Samsung has ended the free access SmartThings used, so reloading it does not help.
+      text: at least one gives no data for over an hour. Check that it has power and Wi-Fi.
     - name: Heat pump
       entities:
       - sensor.alarm_45001

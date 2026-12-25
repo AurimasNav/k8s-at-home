@@ -48,8 +48,6 @@ configuration:
     # without a UI resource entry (AurimasNav/home-assistant-image, image_cards).
     image_cards:
     lovelace:
-      # storage mode keeps UI-authored dashboards editable alongside the YAML one
-      mode: storage
       dashboards:
         energy-plus:
           mode: yaml
