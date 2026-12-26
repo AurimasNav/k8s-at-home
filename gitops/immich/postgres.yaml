@@ -8,26 +8,11 @@ metadata:
   name: immich-postgres-19
   annotations:
     k8up.io/backup: "false"
-    # Never deleted by a sync, not even when a revert takes it out of git: it is the live database.
+    # Never deleted by Argo, not even when a revert takes it out of git or the app is removed: it is
+    # the live database.
     # IgnoreExtraneous: after such a revert the app must not count it as a difference and sync forever.
-    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
     argocd.argoproj.io/compare-options: IgnoreExtraneous
-spec:
-  accessModes:
-  - ReadWriteOnce
-  storageClassName: local-path
-  resources:
-    requests:
-      storage: 10Gi
----
-# The PostgreSQL 17 database as it was before the move to 19 (December 2026), kept as the way back.
-# local-path deletes the files with the claim, so it stays here until 19 has proven itself.
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: immich-postgres
-  annotations:
-    k8up.io/backup: "false"
 spec:
   accessModes:
   - ReadWriteOnce
@@ -55,46 +40,6 @@ spec:
         app: immich-postgres
     spec:
       automountServiceAccountToken: false
-      # One-time move from 17 to 19 (postgres-upgrade/upgrade.sh); does nothing once it is done.
-      # Removed together with the old volume.
-      initContainers:
-      - name: upgrade-17-to-19
-        image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade@sha256:2f889bba4bae8f4dea738d6211339cd062a9ff59793d8eeafc820e2874c4d5ed
-        command: ["bash", "/upgrade/upgrade.sh"]
-        env:
-        - name: POSTGRES_USER
-          value: postgres
-        - name: POSTGRES_DB
-          value: immich
-        - name: PGDATAOLD
-          value: /var/lib/postgresql/data/17
-        - name: PGDATA
-          value: /var/lib/postgresql/data/19
-        resources:
-          requests:
-            cpu: 50m
-            memory: 256Mi
-          limits:
-            memory: 1Gi
-        # The image's postgres user, which owns the old files; local-path volumes are writable by all.
-        securityContext:
-          runAsNonRoot: true
-          runAsUser: 999
-          runAsGroup: 999
-          allowPrivilegeEscalation: false
-          capabilities:
-            drop: ["ALL"]
-        volumeMounts:
-        - name: old-data
-          mountPath: /old
-          readOnly: true
-        - name: data
-          mountPath: /var/lib/postgresql/data
-        - name: upgrade
-          mountPath: /upgrade
-          readOnly: true
-        - name: shm
-          mountPath: /dev/shm
       containers:
       - name: postgres
         # The version in Immich's own compose file. The tag is rebuilt for Postgres fix releases,
@@ -154,12 +99,6 @@ spec:
       - name: data
         persistentVolumeClaim:
           claimName: immich-postgres-19
-      - name: old-data
-        persistentVolumeClaim:
-          claimName: immich-postgres
-      - name: upgrade
-        configMap:
-          name: immich-postgres-upgrade
       # Docker's default 64 MB /dev/shm is too small for Postgres; Immich's compose uses 128 MB.
       - name: shm
         emptyDir:

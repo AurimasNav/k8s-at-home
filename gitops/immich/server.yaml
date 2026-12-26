@@ -54,42 +54,6 @@ spec:
           readOnly: true
         - name: config
           mountPath: /config
-      # Immich creates VectorChord and its indexes only at start, so it must start on the upgraded
-      # database: wait until PostgreSQL 19 answers. Removed together with the upgrade init
-      # container in postgres.yaml.
-      - name: wait-for-postgres-19
-        image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3
-        command:
-        - bash
-        - -c
-        - |
-          until [[ $(psql -XAtc 'show server_version_num' 2>/dev/null) -ge 190000 ]]; do sleep 2; done
-          psql -XAtc 'select version()'
-        env:
-        - name: PGHOST
-          value: immich-postgres
-        - name: PGUSER
-          value: postgres
-        - name: PGDATABASE
-          value: immich
-        - name: PGCONNECT_TIMEOUT
-          value: "5"
-        - name: PGPASSWORD
-          valueFrom:
-            secretKeyRef:
-              name: immich-db
-              key: DB_PASSWORD
-        resources:
-          requests:
-            cpu: 10m
-            memory: 16Mi
-          limits:
-            memory: 64Mi
-        securityContext:
-          allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
-          capabilities:
-            drop: ["ALL"]
       containers:
       - name: server
         image: ghcr.io/immich-app/immich-server:v4.0.1
