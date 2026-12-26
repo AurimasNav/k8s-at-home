@@ -71,7 +71,8 @@ spec:
           hermes config set display.platforms.telegram.cleanup_progress true &&
           hermes config set approvals.timeout 1800 &&
           hermes config set approvals.cron_mode approve &&
-          hermes config set plugins.enabled '["approval-ping"]'
+          hermes config set plugins.enabled '["approval-ping","google"]' &&
+          hermes config set plugins.disabled '["hermes-mobile-app-connector","qqbot","weixin"]'
         securityContext:
           runAsUser: 1000
           runAsGroup: 1000
