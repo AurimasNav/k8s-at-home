@@ -109,13 +109,7 @@ jobs:
         shell: pwsh
         run: >
           .github/scripts/Invoke-Check.ps1 kubeconform {
-          kubeconform -strict -summary -output text
-          -kubernetes-version $env:KUBERNETES_VERSION
-          -ignore-missing-schemas
-          -skip CustomResourceDefinition
-          -schema-location default
-          -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
-          (Get-ChildItem rendered/*.yaml).FullName }
+          .github/scripts/Invoke-Kubeconform.ps1 -Path rendered -KubernetesVersion $env:KUBERNETES_VERSION }
       - name: Render the PR base, for the manifest diff
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         shell: pwsh
