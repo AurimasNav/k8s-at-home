@@ -35,7 +35,7 @@ packages:
 
 ## Building firmware
 
-**On Windows, `esphome compile`/`esphome run` fails natively** — ESP-IDF's toolchain requires MSYS, which ESPHome does not support on native Windows (`ERROR: MSys/Mingw is not supported`). Use the official Docker image instead:
+**On Windows, `esphome compile`/`esphome run` fails under Git Bash** (`ERROR: MSys/Mingw is not supported`); run it from PowerShell or cmd instead, which works natively (verified 2026-12-11 with `devices/alarm-dsc.yaml`). Or use the official Docker image:
 
 ```bash
 docker run --rm -v "<path-to-this-esphome-dir>":/config esphome/esphome compile devices/<name>.yaml
@@ -73,3 +73,4 @@ esphome logs devices/<name>.yaml --device <name>.local
 
 - [`devices/nibegw.yaml`](devices/nibegw.yaml) — LilyGo T-CAN485 (plain ESP32, onboard RS485 transceiver) running NibeGW for Nibe F1245 heat pump integration. See [ADR 0001](../../../docs/smart-home/decisions/0001-nibe-f1245-integration-path.md). Flashed, powered off the pump's AA3-X4 12V, and verified forwarding pump telegrams to HA's node. At `192.168.1.149` (DHCP — needs a router reservation, since HA's `nibe_heatpump` integration is configured with this IP). Its onboard WS2812 is driven as a status LED: dark = no power, blue = booting, red = no WiFi, yellow = no HA API, green = connected.
 - [`devices/presence-entrance-hall.yaml`](devices/presence-entrance-hall.yaml) — ESP32-C6 SuperMini + HLK-LD2410C mmWave presence sensor, entrance hall. Flashed and on the network. **Has an unflashed change pending** — `features/presence-mmwave.yaml` now retries the LD2410 engineering-mode enable on an interval instead of once at boot, because a cold start races the radar and loses the command (which is how the 2026-08-13 outage killed the ambient-light reading). HA reconciles it every 5 min meanwhile; see [todo](../../../docs/smart-home/todo.md).
+- [`devices/alarm-dsc.yaml`](devices/alarm-dsc.yaml) — Waveshare ESP32-S3-POE-ETH on Ethernet, powered by PoE, reading the DSC PC1616 alarm's Keybus, read-only: zones Z1–Z5, partition and trouble status. See [ADR 0007](../../../docs/smart-home/decisions/0007-dsc-alarm-keybus-integration.md). **Not built yet** — config only, waiting for the board. Zone names and device classes come once the zones are mapped.
