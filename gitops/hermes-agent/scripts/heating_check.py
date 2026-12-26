@@ -47,7 +47,15 @@ E = {
 # Heating settings whose changes are listed (label, key in E)
 SETTINGS = [("Poslinkis S1", "offset"), ("Kreivė S1", "curve"),
             ("Min. tiekimas S1", "min_supply"), ("Maks. tiekimas S1", "max_supply")]
-ROOMS = {"Svetainė": "living_room", "Miegamasis": "bedroom", "Žaidimų k.": "gaming"}
+# Room: (temperature from the Eve wall thermostat, humidity from the AC or None).
+# The kids room has no AC.
+ROOMS = {
+    "Svetainė": ("sensor.living_room_thermostat_temperature",
+                 "sensor.samsung_airconditioner_tp1x_da_ac_rac_01001_0000_humidity"),
+    "Miegamasis": ("sensor.bedroom_thermostat_temperature", "sensor.bedroom_ac_bedroom_humidity"),
+    "Vaikų k.": ("sensor.kids_room_thermostat_temperature", None),
+    "Žaidimų k.": ("sensor.gaming_thermostat_temperature", "sensor.gaming_ac_gaming_humidity"),
+}
 EXTRACT_AIR = "sensor.flexit_nordic_extract_air_temperature"
 BAD = ("unavailable", "unknown", "", None)
 now = datetime.now(UTC)
@@ -85,7 +93,7 @@ def cur(entity):
 history_entities = [E[k] for k in ("outdoor", "supply", "supply_calc", "return", "brine_out",
                                    "hw_top", "dm", "prio", "compressor", "starts_daily", "energy")]
 history_entities += [E[k] for _, k in SETTINGS]
-history_entities += [f"sensor.ac_{r}_temperature" for r in ROOMS.values()] + [EXTRACT_AIR]
+history_entities += [t for t, _ in ROOMS.values()] + [EXTRACT_AIR]
 H = {}
 try:
     start = (now - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
@@ -186,13 +194,13 @@ for days in (1, 3):
 
 print("\n## Patalpos")
 ok = 0
-for name, slug in ROOMS.items():
-    t, h = f"sensor.ac_{slug}_temperature", f"sensor.ac_{slug}_humidity"
+for name, (t, h) in ROOMS.items():
     if cur(t) in ("nėra entiteto", "nepasiekiama"):
         print(f"- {name}: {cur(t)}")
         continue
     ok += 1
-    print(f"- {name}: {cur(t)}, drėgnis {cur(h)}; 1d {stat(t, 1, ' °C')}; 3d {stat(t, 3, ' °C')}")
+    humidity = cur(h) if h else "nėra jutiklio"
+    print(f"- {name}: {cur(t)}, drėgnis {humidity}; 1d {stat(t, 1, ' °C')}; 3d {stat(t, 3, ' °C')}")
 if cur(EXTRACT_AIR) not in ("nėra entiteto", "nepasiekiama"):
     ok += 1
     print(f"- Ištraukiamas oras (Flexit): {cur(EXTRACT_AIR)}; 1d {stat(EXTRACT_AIR, 1, ' °C')}")
