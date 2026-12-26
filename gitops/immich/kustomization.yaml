@@ -3,7 +3,8 @@ kind: Kustomization
 
 # Immich (photos.sync.lt): the family's photo backup and AI search.
 # Photos live on media disk hdd0 (library-pv.yaml); the restic backups on hdd2 (gitops/k8up).
-# Settings come from config/immich.json (IMMICH_CONFIG_FILE), so the admin settings page is read-only.
+# Settings come from config/immich.json (IMMICH_CONFIG_FILE). Since v4 only the keys set there are
+# read-only in the admin settings page; any other setting changed in the UI is saved in the database.
 namespace: immich
 
 resources:
@@ -26,6 +27,9 @@ configMapGenerator:
 - name: immich-plex-refresh
   files:
   - refresh.py=plex-refresh/refresh.py
+- name: immich-postgres-upgrade
+  files:
+  - upgrade.sh=postgres-upgrade/upgrade.sh
 
 images:
 - name: python

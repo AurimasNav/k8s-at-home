@@ -1,6 +1,8 @@
 # Creates the photo library directory on media disk hdd0 before the PV (library-pv.yaml) is used.
 # It refuses to run when the disk is not mounted (no lost+found), so photos can never land on the
-# system SSD under an empty mountpoint. The media tree is owned by 1000:1000, the uid Immich runs as.
+# system SSD under an empty mountpoint. The media tree is owned by 1000:1000, the library itself by
+# Immich's own user. On a new, empty disk, run once on the host after this job:
+#   chown 3001:3001 /mnt/hdd0/media/immich && chmod 750 /mnt/hdd0/media/immich
 apiVersion: batch/v1
 kind: Job
 metadata:

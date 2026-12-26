@@ -26,7 +26,6 @@ resources:
 - ./apps/sonarr-ru
 - ./apps/sonarr-lt
 - ./apps/victoria-metrics-k8s-stack
-- ./apps/homepage
 - ./apps/home-assistant
 - ./apps/otbr
 - ./apps/matter-server

@@ -16,6 +16,7 @@ resources:
 - ./deployment.yaml
 - ./service.yaml
 - ./httproute.yaml
+- ./networkpolicy.yaml
 images:
 - name: ghcr.io/aurimasnav/questlog
   newTag: 0.1.0-18

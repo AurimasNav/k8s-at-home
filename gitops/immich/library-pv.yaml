@@ -1,6 +1,8 @@
 # The photo library: a directory on media disk hdd0 (one disk, never split across the mergerfs
 # pool), bound to exactly one claim. Plex reads the same files through the pool as
 # /data/media/immich/library (Photos library "Immich").
+# Owned by 3001:3001 (Immich) with mode 0750: Plex reads it because its group is 3001 (gitops/plex);
+# Radarr, Sonarr, qBittorrent and Hermes run as 1000:1000 and cannot open it.
 # k8up backs this claim up nightly (gitops/k8up/schedules.yaml) to the restic store on hdd2.
 apiVersion: v1
 kind: PersistentVolume

@@ -57,12 +57,12 @@ data:
     sensor.flexit_nordic_electric_heater_power
     binary_sensor.flexit_nordic_air_filter_polluted
     # indoor climate from the AC units (sensors only)
-    sensor.ac_bedroom_temperature
-    sensor.ac_bedroom_humidity
-    sensor.ac_gaming_temperature
-    sensor.ac_gaming_humidity
-    sensor.ac_living_room_temperature
-    sensor.ac_living_room_humidity
+    sensor.bedroom_ac_bedroom_temperature
+    sensor.bedroom_ac_bedroom_humidity
+    sensor.gaming_ac_gaming_temperature
+    sensor.gaming_ac_gaming_humidity
+    sensor.samsung_airconditioner_tp1x_da_ac_rac_01001_0000_temperature
+    sensor.samsung_airconditioner_tp1x_da_ac_rac_01001_0000_humidity
     # presence
     binary_sensor.entrance_hall_presence_presence
     sensor.entrance_hall_presence_ambient_light

@@ -7,6 +7,7 @@
   "prHourlyLimit": 20,
   "pruneStaleBranches": true,
   "separateMajorMinor": false,
+  "abandonmentThreshold": "1 year",
   "gitIgnoredAuthors": ["fake@mail.com"],
   "packageRules": [
     {
@@ -59,10 +60,11 @@
       "groupName": "immich"
     },
     {
-      "description": "Immich Postgres (<pg>-vectorchord<x>-pgvector<y>): a Postgres major needs a dump/restore and a VectorChord bump an ALTER EXTENSION, so it is upgraded by hand following Immich's compose file",
+      "description": "Immich Postgres (<pg>-vectorchord<x.y.z>, as in Immich's compose file): shown on the Dependency Dashboard, a PR only after ticking it there. A new Postgres major needs Immich's -upgrade image on a copy of the data (see the history of gitops/immich/postgres.yaml); for a VectorChord bump or a rebuilt image restart immich-server afterwards, it updates the extension at start",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["ghcr.io/immich-app/postgres"],
-      "enabled": false
+      "versioning": "regex:^(?<major>\\d+)-vectorchord(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)$",
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Bambu Studio tags are v<MM>.<mm>.<pp>.<build> with leading zeros (v02.09.01.70): four numbers, compared as such. Betas are GitHub pre-releases and are skipped. A bump makes the Hermes bambu-studio init container download and self-test the new slicer",

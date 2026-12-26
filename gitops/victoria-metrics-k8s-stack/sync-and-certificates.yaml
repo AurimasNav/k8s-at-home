@@ -1,0 +1,222 @@
+# Two failures that leave every pod healthy, so no other alert sees them:
+# - Argo CD can't apply what was merged. The old version keeps running. On 20 December 2026, 23
+#   apps were stuck like this for 10 hours and nothing said so.
+# - cert-manager can't renew a certificate. Nothing breaks until the day it runs out, and then
+#   every public sync.lt address stops at once.
+#
+# The scrapes live here rather than in gitops/argocd and gitops/cert-manager: those are installed
+# before the VictoriaMetrics CRDs exist. The metrics' own `namespace` label arrives as
+# `exported_namespace`; `namespace` is the scraped pod's.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: argocd-metrics
+spec:
+  namespaceSelector:
+    matchNames:
+    - argocd
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-metrics
+  endpoints:
+  - port: metrics
+    interval: 1m
+    metricRelabelConfigs:
+    # one series per app; the other ~1,400 lines are Argo CD's internals
+    - action: keep
+      source_labels: [__name__]
+      regex: argocd_app_info
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: cert-manager
+spec:
+  namespaceSelector:
+    matchNames:
+    - cert-manager
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cert-manager
+      app.kubernetes.io/component: controller
+  endpoints:
+  - port: http-metrics
+    interval: 1m
+    metricRelabelConfigs:
+    - action: keep
+      source_labels: [__name__]
+      regex: certmanager_certificate_.*
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: sync-and-certificates
+spec:
+  groups:
+  - name: argocd
+    interval: 1m
+    rules:
+    # 1 = the app has the problem now, 0 = it doesn't. Every app always has a value, so the hour
+    # below is counted per app although all apps share one alert.
+    #
+    # not_live: Git and the cluster differ, or the last sync failed. The two are separate in Argo
+    # CD: `phase` keeps the result of the last sync, so an app whose failed sync was never
+    # repeated can read "Synced" (9 apps on 21 December). An app that is being deleted reads
+    # OutOfSync and doesn't count.
+    - record: argocd:app_problem
+      labels:
+        problem: not_live
+      expr: |-
+        max by (name) (
+          argocd_app_info{sync_status!="Synced",operation!="delete"}
+            or
+          argocd_app_info{phase=~"Failed|Error",operation!="delete"}
+        )
+          or
+        max by (name) (argocd_app_info) * 0
+    # unhealthy: the app is Degraded and no other alert says why, for example because a password
+    # can't be fetched (ExternalSecret). Left out, so one cause sends one message: apps in whose
+    # namespace a Kubernetes alert (failed Job, crashing or unready pod) fired or a certificate
+    # alert was pending or firing in the last hour. siuksliaveze-snapshot stays Degraded after a
+    # failed Job, which has its own alert, until the next run of that Job. Apps that are not_live
+    # are left out in the alert below, not here: here, the short OutOfSync of every merge would
+    # start the hour again.
+    - record: argocd:app_problem
+      labels:
+        problem: unhealthy
+      expr: |-
+        max by (name) (
+          argocd_app_info{health_status="Degraded",name!="siuksliaveze-snapshot"}
+            unless on (dest_namespace)
+          label_replace(
+            max_over_time(ALERTS{alertname=~"Kube.+",alertstate="firing",severity=~"warning|critical"}[1h]),
+            "dest_namespace", "$1", "namespace", "(.+)"
+          )
+            unless on (dest_namespace)
+          label_replace(
+            max_over_time(ALERTS{alertname="CertificateNotRenewing"}[1h]),
+            "dest_namespace", "$1", "exported_namespace", "(.+)"
+          )
+        )
+          or
+        max by (name) (argocd_app_info) * 0
+    # 1 = the problem was there without a break for the last 50 min; the alerts' `for: 10m` makes
+    # it an hour. The slowest of the last 380 syncs took 9 min, and one good sample (a self-heal, a
+    # sync that goes through) starts the hour again. The second factor is the state 50 min ago, or
+    # the last one before a gap: it leaves out apps younger than 50 min, and problems that began
+    # after a long gap. Scrapes missed for less than 50 min don't resolve an alert.
+    - record: argocd:app_problem:min50m
+      expr: |-
+        min_over_time(argocd:app_problem[50m])
+          * on (name, problem)
+        last_over_time(argocd:app_problem[2h] offset 50m)
+    # One alert for all apps, so 23 stuck apps are one message that names them. An app that joins
+    # later doesn't send a new message; the daily repeat has the list as it is then.
+    - alert: ChangesNotLive
+      expr: count(argocd:app_problem:min50m{problem="not_live"} == 1)
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: >-
+          {{ $value }} app(s) haven't synced cleanly for over an hour:
+          {{ range $i, $app := query "argocd:app_problem:min50m{problem=\"not_live\"} == 1" | sortByLabel "name" }}{{ if $i }}, {{ end }}{{ $app.Labels.name }}{{ end }}.
+          Merged changes may not be running there, so fixes and security updates can be missing although they
+          look merged. First step: open one of the apps in Argo CD (the link works at home only). If it says
+          Synced, the cluster already matches Git and only the old failed sync is left: press Sync once.
+          Otherwise read the error shown at the top of the app.
+        dashboard: https://192.168.1.222/applications
+    - alert: AppsUnhealthy
+      expr: |-
+        count(
+          argocd:app_problem:min50m{problem="unhealthy"} == 1
+            unless on (name)
+          argocd:app_problem:min50m{problem="not_live"} == 1
+        )
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: >-
+          Unhealthy for over an hour, and no other alert says why, {{ $value }} app(s):
+          {{ range $i, $app := query "argocd:app_problem:min50m{problem=\"unhealthy\"} == 1 unless on (name) argocd:app_problem:min50m{problem=\"not_live\"} == 1" | sortByLabel "name" }}{{ if $i }}, {{ end }}{{ $app.Labels.name }}{{ end }}.
+          The latest change is applied, but a part of it doesn't work, for example a password that can't be
+          fetched. First step: open the app in Argo CD (the link works at home only) and look for the part with
+          the broken heart.
+        dashboard: https://192.168.1.222/applications
+    # Without its data ChangesNotLive would be silent, which looks like "all fine". The labels are
+    # in the selector because the rules above depend on them: an upgrade that renames one blinds
+    # them too. A scrape target that is down or can't be found already has its own alert
+    # (TargetDown, ScrapePoolHasNoTargets).
+    - alert: AlarmHasNoData
+      expr: |-
+        absent_over_time(argocd_app_info{phase="Succeeded",health_status="Healthy"}[2h])
+          unless on ()
+        (
+          up{job="argocd-metrics"} == 0
+            or
+          sum(vm_promscrape_scrape_pool_targets{scrape_job="serviceScrape/victoriametrics/argocd-metrics/0"}) == 0
+        )
+      for: 1h
+      labels:
+        severity: warning
+        alarm: ChangesNotLive
+      annotations:
+        summary: >-
+          The alarm for merged changes that don't go live has had no data for 3 hours, so it can't warn.
+          First step: check what changed in the last Argo CD or monitoring update; Argo CD should publish
+          argocd_app_info at argocd-metrics.argocd:8082/metrics.
+        dashboard: https://github.com/AurimasNav/k8s-at-home/blob/main/gitops/victoria-metrics-k8s-stack/sync-and-certificates.yaml
+  - name: certificates
+    # Certificates change every few weeks.
+    interval: 5m
+    rules:
+    # cert-manager renews after two thirds of a certificate's life: with 30 days left for the
+    # 90-day ones, so under 21 days means 9 days of failed attempts. Let's Encrypt's certificates
+    # get shorter (64 days from 10 February 2027, 45 days from 16 February 2028) and are then
+    # renewed with about 21 and 15 days left. So a certificate whose renewal isn't 2 days overdue
+    # yet doesn't count; without that part every normal renewal would fire this from 2028.
+    # A certificate that was never issued has 0 for both times and fires too.
+    # [3h]: a missing scrape must not resolve the alert; AlarmHasNoData takes over after 3 hours.
+    - alert: CertificateNotRenewing
+      expr: |-
+        (
+          max by (exported_namespace, name) (last_over_time(certmanager_certificate_expiration_timestamp_seconds[3h]))
+            - time()
+        ) / 86400 < 21
+          unless on (exported_namespace, name)
+        (
+          max by (exported_namespace, name) (last_over_time(certmanager_certificate_renewal_timestamp_seconds[3h]))
+            > time() - 2 * 86400
+        )
+      for: 1h
+      labels:
+        severity: warning
+      annotations:
+        summary: >-
+          The certificate {{ $labels.name }}
+          {{ if lt $value -10000.0 }}was never issued{{ else if lt $value 0.0 }}has run out{{ else }}runs out in {{ printf "%.0f" $value }} days{{ end }}
+          and its automatic renewal keeps failing. Without a valid certificate
+          {{ if eq $labels.name "sync-lt-wildcard" }}every public sync.lt address stops working{{ else }}the address that uses it stops working{{ end }}.
+          First step: read the reason with "kubectl -n {{ $labels.exported_namespace }} describe certificate,certificaterequest,order,challenge";
+          often Cloudflare no longer accepts the DNS token.
+        dashboard: https://cert-manager.io/docs/troubleshooting/acme/
+    - alert: AlarmHasNoData
+      expr: |-
+        absent_over_time(certmanager_certificate_expiration_timestamp_seconds[2h])
+          unless on ()
+        (
+          up{job="cert-manager"} == 0
+            or
+          sum(vm_promscrape_scrape_pool_targets{scrape_job="serviceScrape/victoriametrics/cert-manager/0"}) == 0
+        )
+      for: 1h
+      labels:
+        severity: warning
+        alarm: CertificateNotRenewing
+      annotations:
+        summary: >-
+          The alarm for certificates that don't renew has had no data for 3 hours, so it can't warn.
+          First step: check what changed in the last cert-manager or monitoring update; cert-manager should
+          publish certmanager_certificate_expiration_timestamp_seconds at cert-manager.cert-manager:9402/metrics.
+        dashboard: https://github.com/AurimasNav/k8s-at-home/blob/main/gitops/victoria-metrics-k8s-stack/sync-and-certificates.yaml

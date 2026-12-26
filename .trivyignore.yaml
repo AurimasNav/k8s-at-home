@@ -13,11 +13,14 @@ misconfigurations:
     paths: [gitops/otbr/deployment.yaml, gitops/matter-server/deployment.yaml]
     statement: Thread border router and Matter server need host networking (IPv6, mDNS).
   - id: KSV-0017
-    paths: [gitops/otbr/deployment.yaml, gitops/matter-server/deployment.yaml]
+    paths: [gitops/otbr/deployment.yaml]
     statement: privileged is needed for the USB radio and IPv6 sysctls.
   - id: KSV-0017
     paths: [gitops/smartctl-exporter/daemonset.yaml]
     statement: smartctl needs raw SMART/ATA passthrough on the host disks (read-only use).
+  - id: KSV-0119
+    paths: [gitops/matter-server/deployment.yaml]
+    statement: NET_RAW is for the server's ping of devices; every other capability is dropped.
   - id: KSV-0121
     paths: [gitops/otbr/deployment.yaml]
     statement: /dev hostPath is needed for the Thread USB dongle.

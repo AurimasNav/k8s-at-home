@@ -80,6 +80,14 @@ configMapGenerator:
 - name: ha-robot-vacuum-package
   files:
   - packages/robot_vacuum.yaml
+# package: one message when a device connection (ACs, heat pump, charger, recorder, car) is lost
+- name: ha-device-connections-package
+  files:
+  - packages/device_connections.yaml
+# package: a message for every failed sign-in to Home Assistant
+- name: ha-sign-in-alert-package
+  files:
+  - packages/sign_in_alert.yaml
 - name: ha-energy-dashboard
   files:
   - dashboards/energy.yaml
@@ -94,7 +102,7 @@ generatorOptions:
 
 helmCharts:
 - name: home-assistant
-  version: 0.3.96
+  version: 0.3.98
   repo: http://pajikos.github.io/home-assistant-helm-chart/
   releaseName: home-assistant
   includeCRDs: true
@@ -129,5 +137,5 @@ patches:
 # rendered chart. Built by AurimasNav/home-assistant-image: <HA version>.<build number>.
 images:
 - name: ghcr.io/aurimasnav/home-assistant-image
-  newTag: 2026.11.3.52
-  digest: sha256:6d9bff601fa6a4ec44a3df3b5c10925f54ecea65953fa695837f7d029a48557a
+  newTag: 2026.12.3.110
+  digest: sha256:e7aa04eb59bb5039435c856fc0d36774be2b92b056f5888caeeee9d8de07578e

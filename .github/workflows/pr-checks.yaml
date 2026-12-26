@@ -33,7 +33,7 @@ env:
   # renovate: datasource=pypi depName=yamllint
   YAMLLINT_VERSION: "1.38.0"
   # renovate: datasource=pypi depName=ruff
-  RUFF_VERSION: "0.17.7"
+  RUFF_VERSION: "0.17.8"
   # renovate: datasource=github-releases depName=rhysd/actionlint
   ACTIONLINT_VERSION: "1.7.12"
   # renovate: datasource=nuget registryUrl=https://www.powershellgallery.com/api/v2 depName=PSScriptAnalyzer
@@ -109,13 +109,7 @@ jobs:
         shell: pwsh
         run: >
           .github/scripts/Invoke-Check.ps1 kubeconform {
-          kubeconform -strict -summary -output text
-          -kubernetes-version $env:KUBERNETES_VERSION
-          -ignore-missing-schemas
-          -skip CustomResourceDefinition
-          -schema-location default
-          -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
-          (Get-ChildItem rendered/*.yaml).FullName }
+          .github/scripts/Invoke-Kubeconform.ps1 -Path rendered -KubernetesVersion $env:KUBERNETES_VERSION }
       - name: Render the PR base, for the manifest diff
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         shell: pwsh
@@ -209,7 +203,7 @@ jobs:
         run: trivy convert --format sarif --output trivy.sarif trivy-config.json
       - name: Upload to GitHub code scanning
         if: ${{ !cancelled() && hashFiles('trivy.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy.sarif
           category: trivy-config

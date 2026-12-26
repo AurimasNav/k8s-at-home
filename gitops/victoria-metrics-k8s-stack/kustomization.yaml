@@ -19,6 +19,7 @@ resources:
 - ./grafana-game-reader.yaml
 - ./node-pressure.yaml
 - ./siuksliaveze.yaml
+- ./sync-and-certificates.yaml
 - ./httproute.yaml
 namespace: victoriametrics
 
@@ -43,7 +44,7 @@ helmGlobals:
   chartHome: charts
 helmCharts:
 - name: victoria-metrics-k8s-stack
-  version: 0.100.2
+  version: 0.101.0
   repo: https://victoriametrics.github.io/helm-charts
   releaseName: victoria-metrics-k8s-stack
   includeCRDs: true

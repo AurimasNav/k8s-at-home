@@ -1,0 +1,74 @@
+# Unbound: recursive resolver with DNSSEC validation. Settings: resolver.conf, on top of the image's
+# own unbound.conf.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resolver
+  namespace: unbound
+  labels:
+    app: resolver
+spec:
+  # Two pods: Blocky (and so every LAN device) forwards here, a restart must not stop DNS.
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: resolver
+  template:
+    metadata:
+      labels:
+        app: resolver
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 102
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: unbound
+        image: klutchell/unbound:1.26.3@sha256:327a63933b64ec218b1e5908904ea84ba49995a04fff3b867f7c17e6bc754856
+        # start from the cached image after a reboot: pulling needs DNS
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: dns-tcp
+          containerPort: 5353
+          protocol: TCP
+        - name: dns-udp
+          containerPort: 5353
+          protocol: UDP
+        readinessProbe:
+          tcpSocket:
+            port: dns-tcp
+          periodSeconds: 10
+        livenessProbe:
+          tcpSocket:
+            port: dns-tcp
+          periodSeconds: 30
+          timeoutSeconds: 5
+          failureThreshold: 5
+        # 900 queries: 14 MiB; the caches can grow to 48 MiB plus overhead
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 192Mi
+        # No read-only root filesystem: Unbound updates its DNSSEC root key in /var/unbound.
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+        - name: config
+          mountPath: /etc/unbound/custom.conf.d
+          readOnly: true
+      volumes:
+      - name: config
+        configMap:
+          name: resolver-config

@@ -1,11 +1,12 @@
-# Two CronJobs, one script (refresh.py) and one pod spec: no Kubernetes API access, read-only
+# Four CronJobs, one script (refresh.py) and one pod spec: no Kubernetes API access, read-only
 # root fs, non-root (65534). The clone, the virtualenv and uv's cache are on the /work
 # emptyDir and HOME is /tmp. uv uses the image's Python 3.13 and never downloads one. The token
 # is GITHUB_TOKEN in the script's environment only; the script strips it from every command it
-# runs except `git push`.
+# runs except `git push`. daily-data (last) clones nothing and runs no command: it only calls
+# GitHub's API, so it has no /work and no uv settings.
 #
-# The script retries the snapshot itself (--attempts, --retry-wait). A Job therefore fails at
-# once when the script exits 1 (snapshot still failing, checks failed or timed out, merge
+# The script retries the command itself (--attempts, --retry-wait). A Job therefore fails at
+# once when the script exits 1 (command still failing, checks failed or timed out, merge
 # refused), and KubeJobFailed fires. Its PR, if any, stays open. Only a pod that is evicted or
 # loses its node is run again.
 apiVersion: batch/v1
@@ -13,7 +14,9 @@ kind: CronJob
 metadata:
   name: site-copies
 spec:
-  # 03:00 UTC, before the app's daily data job (04:17 UTC). A merged PR also starts that job.
+  # 03:00 UTC, before the app's daily data run (04:17 UTC, daily-data below). Each merged PR (one
+  # per site that changed) also starts a run; of several waiting, the app's workflow runs only the
+  # newest and shows the others as cancelled.
   schedule: "0 3 * * *"
   timeZone: Etc/UTC
   concurrencyPolicy: Forbid
@@ -33,8 +36,9 @@ spec:
         - action: Ignore
           onPodConditions:
           - type: DisruptionTarget
-      # 3 snapshot runs 10 minutes apart, then up to 25 minutes of checks.
-      activeDeadlineSeconds: 5400
+      # 3 snapshot runs 10 minutes apart (up to 10 minutes each with sites down), then up to 40
+      # minutes of checks: a PR per site that changed, all checked at once.
+      activeDeadlineSeconds: 7200
       template:
         metadata:
           labels:
@@ -52,9 +56,9 @@ spec:
               type: RuntimeDefault
           containers:
           - name: refresh
-            image: ghcr.io/astral-sh/uv:0.13.15-python3.13-trixie
+            image: ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie
             command: ["python3", "/etc/siuksliaveze-snapshot/refresh.py", "copies", "--push",
-                      "--attempts", "3", "--retry-wait", "600"]
+                      "--attempts", "3", "--retry-wait", "600", "--wait-minutes", "40"]
             env:
             - name: HOME
               value: /tmp
@@ -106,11 +110,9 @@ kind: CronJob
 metadata:
   name: address-register
 spec:
-  # Thursdays, 01:00 UTC: a newly registered address reaches the app within a week.
-  # ScheduleDataRegisterOld (victoria-metrics-k8s-stack/siuksliaveze.yaml) fires when the
-  # snapshots are 10 days old. Not Monday (the app's weekly Renovate group), and its first try is
-  # done before site-copies
-  # (03:00) and the app's daily data job (04:17 UTC, started later by GitHub on most days); a
+  # Thursdays, 01:00 UTC: a newly registered address reaches the app within a week. Not
+  # Monday (the app's weekly Renovate group), and its first try is done before site-copies
+  # (03:00) and the app's daily data run (04:17 UTC, daily-data); a
   # third try can overlap them, which is harmless (other branches; main's runs queue). A missed
   # start is made up within a day.
   schedule: "0 1 * * 4"
@@ -152,7 +154,7 @@ spec:
               type: RuntimeDefault
           containers:
           - name: refresh
-            image: ghcr.io/astral-sh/uv:0.13.15-python3.13-trixie
+            image: ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie
             command: ["python3", "/etc/siuksliaveze-snapshot/refresh.py", "register", "--push",
                       "--attempts", "3", "--retry-wait", "3600"]
             env:
@@ -200,3 +202,190 @@ spec:
           - name: tmp
             emptyDir:
               sizeLimit: 256Mi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: known-warnings
+spec:
+  # The 1st of each month, 06:00 UTC. It reads the latest known-warnings-seen.json the app's
+  # daily data run published on GitHub Pages: normally that morning's (daily-data starts it at
+  # 04:17 UTC and it is done within about half an hour); the 3-day limit covers a day or two
+  # without one. A missed start is made up within a day.
+  schedule: "0 6 1 * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 86400
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      podFailurePolicy:
+        rules:
+        - action: FailJob
+          onExitCodes:
+            containerName: refresh
+            operator: In
+            values: [1]
+        - action: Ignore
+          onPodConditions:
+          - type: DisruptionTarget
+      # One run of seconds (no retries: a missing or stale record is a failure to look at), then
+      # up to 25 minutes of checks.
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app: siuksliaveze-snapshot
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            fsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: refresh
+            image: ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie
+            command: ["python3", "/etc/siuksliaveze-snapshot/refresh.py", "known", "--push"]
+            env:
+            - name: HOME
+              value: /tmp
+            - name: UV_CACHE_DIR
+              value: /work/uv-cache
+            - name: UV_PYTHON_DOWNLOADS
+              value: never
+            - name: UV_LINK_MODE
+              value: copy
+            - name: GITHUB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: siuksliaveze-snapshot-github
+                  key: token
+            # As site-copies: a JSON file of 1300 lines; uv sync and git clone around it.
+            resources:
+              requests:
+                cpu: 50m
+                memory: 128Mi
+              limits:
+                memory: 512Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+            volumeMounts:
+            - name: config
+              mountPath: /etc/siuksliaveze-snapshot
+              readOnly: true
+            - name: work
+              mountPath: /work
+            - name: tmp
+              mountPath: /tmp
+          volumes:
+          - name: config
+            configMap:
+              name: siuksliaveze-snapshot
+          - name: work
+            emptyDir:
+              sizeLimit: 2Gi
+          - name: tmp
+            emptyDir:
+              sizeLimit: 256Mi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: daily-data
+spec:
+  # 04:17 UTC daily: starts the app's daily data run (the Schedule data workflow) with a
+  # repository_dispatch, as GitHub started the workflow's own daily schedule hours late (a
+  # median of 8 hours from October to December 2026; in December 9 to 20 hours on most days,
+  # once 23.5). The app keeps GitHub's schedule as a fallback (schedule-data-fallback.yml, due
+  # at 08:17 UTC): it starts the run itself only if no run of main since 04:00 UTC of its day
+  # succeeded or is queued or running, so a day this can't start the run is made up by GitHub,
+  # hours later. A start missed by more than 3 hours (07:17) is left to that fallback rather
+  # than run next to it.
+  # After site-copies (03:00), whose merged PRs also start a run: on such a day both build, an
+  # hour apart, so the daily run keeps one fixed time.
+  schedule: "17 4 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 10800
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      podFailurePolicy:
+        rules:
+        - action: FailJob
+          onExitCodes:
+            containerName: refresh
+            operator: In
+            values: [1]
+        - action: Ignore
+          onPodConditions:
+          - type: DisruptionTarget
+      # While GitHub doesn't answer, a send every 5 minutes for an hour, then up to 30 minutes
+      # for the run to show up (GitHub lists it within seconds), with retries of the listings:
+      # about 6000 s at worst. Done by 06:17 UTC, before the fallback's 08:17.
+      activeDeadlineSeconds: 7200
+      template:
+        metadata:
+          labels:
+            app: siuksliaveze-snapshot
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            fsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: refresh
+            image: ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie
+            command: ["python3", "/etc/siuksliaveze-snapshot/refresh.py", "daily", "--push",
+                      "--wait-minutes", "30"]
+            env:
+            - name: HOME
+              value: /tmp
+            - name: GITHUB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: siuksliaveze-snapshot-github
+                  key: token
+            # A few API calls with Python's standard library.
+            resources:
+              requests:
+                cpu: 10m
+                memory: 32Mi
+              limits:
+                memory: 128Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+            volumeMounts:
+            - name: config
+              mountPath: /etc/siuksliaveze-snapshot
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          volumes:
+          - name: config
+            configMap:
+              name: siuksliaveze-snapshot
+          - name: tmp
+            emptyDir:
+              sizeLimit: 16Mi

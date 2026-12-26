@@ -4,7 +4,9 @@
 - **Scope:** Scheduled, encrypted backups of application data on the single k3s node: databases and
   the PVCs that cannot be recreated from git.
 - **Related:** [0001](0001-household-inventory-homebox.md) (Homebox, the first data worth keeping),
-  `gitops/k8up`
+  `gitops/k8up`, [Rebuild after a dead SSD](../rebuild-after-dead-ssd.md)
+- **Since then:** the store moved to media disk hdd2 in November 2026 (`/mnt/hdd2/.backups/restic`; the
+  paths below are the first ones). Restores were tested on 2026-12-24, see "Restore test" at the end.
 
 ## Context
 
@@ -49,7 +51,9 @@
   cheap hedge.
 - **Until the second disk is added, backups share the disk with the data** and only cover logical loss.
 - Home Assistant's recorder database is SQLite and is copied live, so that file may restore
-  inconsistent. HA's own backups in `/config/backups` are consistent and are included.
+  inconsistent (3 of the 17 snapshots on 2026-12-24). Since 2026-12-25 a pre-backup pod
+  (`gitops/k8up/ha-history.prebackuppod.yaml`) also saves a consistent, checked copy as
+  `/home-assistant-history.db`; restore that one.
 - `data-postgresql-0` was annotated `k8up.io/backup=false` with kubectl on 2026-10-24. It comes from the
   StatefulSet's `volumeClaimTemplates`, which cannot be changed in git on an existing StatefulSet.
   Re-apply the annotation if the PVC is ever recreated.
@@ -65,13 +69,25 @@
   `restic key` instead).
 - To back up another namespace: add a `Schedule` to `gitops/k8up/schedules.yaml` and the namespace to
   `restic.clusterexternalsecret.yaml`.
-- **Restore** with a K8up `Restore` resource, or directly on the node, no cluster needed:
-  `restic -r /var/backups/restic/<namespace> snapshots`, then `restic ... restore latest --target <dir>`.
-  PostgreSQL restores from the `.sql` dump with `psql -U hairsera -f <dump>` into an empty instance.
+- **Restore:** step by step in [Rebuild after a dead SSD](../rebuild-after-dead-ssd.md). It reads the
+  repositories directly on the node, no cluster needed. restic 0.16 or newer (Ubuntu 22.04 has an older one).
 - **Moving to the second disk:** scale `rest-server` to 0, copy `/var/backups/restic` to the new
   mount, change the hostPath in `gitops/k8up/rest-server.deployment.yaml`, push.
-- **Test a restore** after the first nightly run, e.g. Homebox's attachments into a scratch directory.
 - The K8up chart's `k8up-cleanup` Helm hook (post-install/upgrade) only deletes legacy `pod-executor`
   roles; nothing in this repo uses that name.
 - Local `kubectl kustomize --enable-helm` fails with Helm 4 (`helm version -c` was removed); Argo CD's
   build is unaffected. Render locally with `helm template` instead.
+
+## Restore test (2026-12-24)
+
+Restored into scratch folders, from the snapshots of 24 December and 29 November:
+
+| Data | Result |
+|---|---|
+| Photos | The whole snapshot (14,314 files, 21.9 GB): same files and sizes as live, and every original has the checksum Immich's database holds for it |
+| Immich's database | Loads into Immich's Postgres image without errors, same number of photos as live. The dump of 29 November loads too, in the PostgreSQL 17 image it was made with |
+| Shared PostgreSQL | Both dumps load without errors; the newest has the same rows in every table as live |
+| Home Assistant | Settings complete, both dates. History database damaged in the snapshot of 24 December, fine in the one of 23 December |
+| Homebox attachments, Hermes files | Complete |
+| Plex, Seerr, Prowlarr, Sonarr, Radarr | Databases pass SQLite's check (newest snapshot; Plex's text index can't be checked without Plex) |
+| Matter, Thread, qBittorrent | Files there and readable (newest snapshot) |

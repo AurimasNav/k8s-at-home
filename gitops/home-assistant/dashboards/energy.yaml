@@ -296,7 +296,10 @@ views:
     - entity: sensor.nord_pool_lt_current_price
       name: Nord Pool LT (excl. VAT)
     - entity: input_number.net_metering_balance
-      name: Stored at ESO (net metering)
+      name: Stored at ESO (estimate)
+    - type: simple-entity
+      entity: input_datetime.net_metering_balance_as_of
+      name: Last reading
 
   - type: history-graph
     title: Price over 48 h
@@ -317,16 +320,21 @@ views:
       **Grid kWh costs now** is what the Energy dashboard charges per imported
       kWh. While the ESO balance (energy exported earlier and stored on the
       grid) is above zero, an imported kWh is taken back from it and costs
-      only ESO's take-back fee, 0.0726 EUR/kWh. Once the balance runs out it
-      costs the plan price. The balance is copied from the ESO data once a day,
-      at 11:00 and 15:00.
+      only ESO's take-back fee, {{ states('sensor.eso_take_back_fee') }} EUR/kWh. Once
+      the balance runs out it costs the plan price.
+
+      **Stored at ESO** is an estimate: the last reading, minus what the house meter
+      has taken from the grid since, plus what it has fed in (within about 1% of what
+      goes through the meter). A reading is ESO's own daily number, copied at 11:00
+      and 15:00 if it's at most 4 days old, or a number typed in above.
 
       **Monthly fees** of 3.00 EUR (ESO) + 1.36 EUR (Ignitis) are not in the
       Energy dashboard's cost, which only counts per-kWh prices.
 
       The September 2026 bill matches this exactly: 542 kWh x 0.0726 + 4.36 =
-      43.71 EUR. The numbers come from that bill and ESO's 2026 tariffs; when
-      either changes, update `packages/energy_price.yaml`.
+      43.71 EUR. The numbers come from that bill and ESO's yearly tariffs; when
+      either changes, update `packages/energy_price.yaml`. A message on 15 December
+      asks for next year's take-back fee if it isn't in there yet.
 
 - title: Heat pump
   path: heatpump
@@ -469,14 +477,19 @@ views:
     title: About the electricity figures
     content: |
       The F1245 does not meter itself — nothing in its protocol reports what the
-      compressor draws — so these two are **modelled, not measured**: a flat
-      1970 W whenever the compressor is running, plus the immersion heater's own
-      reported kW, plus a little for the circulation pumps.
+      compressor draws — so these two are **modelled, not measured**: 1320 W
+      while the compressor heats the floors, 1970 W while it makes hot water,
+      plus the immersion heater's own reported kW, plus a little for the
+      circulation pumps.
 
-      That is a reasonable shape because the compressor runs at one fixed speed.
-      The 1970 W comes from the jump in *House load* at quiet compressor starts
-      and stops (August 2026, see `packages/nibe.yaml`); redo that check if the
-      pump is serviced or the figures drift from the bill.
+      The compressor runs at one fixed speed but draws more the hotter the water
+      it makes, hence two figures. Both come from the jump in *House load* at
+      quiet compressor starts and stops (hot water in August 2026, heating in
+      December 2026, see `packages/nibe.yaml`); redo that check if the pump is
+      serviced or the figures drift from the bill.
+
+      Until late December 2026 heating was counted at the hot-water figure too,
+      so older heating kWh read almost half too high. Hot water was right.
 
       Real measurement, if you want it: a clamp meter on the pump's circuit (a
       Shelly EM on its breaker is the least invasive) reports true watts and
@@ -520,8 +533,8 @@ views:
       actually absorbing.
 
       **Supply (target)** — computed from outdoor temperature and the heat curve.
-      Nudge it with *Heat Offset S1* if rooms run cold or warm; do not chase it
-      with the thermostat.
+      *Automatic offset* (Heating curve view) nudges it if rooms run cold or warm;
+      do not chase it with the thermostat.
 
       **Outdoor (average)** — the outdoor reading averaged over menu 4.9.2's
       filter time (12 h). Stop heating and the immersion heater use it; the
@@ -639,6 +652,20 @@ views:
       name: Room sensor factor, menu 1.9.4
 
   - type: entities
+    title: Offset follows the rooms
+    entities:
+    - entity: automation.nibe_offset_follows_the_rooms
+      name: Automatic offset
+      secondary_info: last-triggered
+    - entity: sensor.rooms_24h_average
+      name: Living, bed and kids room, last 24 h
+    - type: attribute
+      entity: sensor.rooms_24h_average
+      attribute: change
+      name: Change from the 24 h before
+      suffix: °C
+
+  - type: entities
     title: Now
     entities:
     - entity: sensor.bt1_outdoor_temperature_40004
@@ -657,12 +684,14 @@ views:
     - entity: sensor.prio_43086
       name: Priority
     - type: section
-      label: Rooms (measured by the AC units)
-    - entity: sensor.ac_living_room_temperature
+      label: Rooms (wall thermostats)
+    - entity: sensor.living_room_thermostat_temperature
       name: Living room
-    - entity: sensor.ac_bedroom_temperature
+    - entity: sensor.bedroom_thermostat_temperature
       name: Bedroom
-    - entity: sensor.ac_gaming_temperature
+    - entity: sensor.kids_room_thermostat_temperature
+      name: Kids room
+    - entity: sensor.gaming_thermostat_temperature
       name: Gaming room
     - entity: sensor.flexit_nordic_extract_air_temperature
       name: Extract air (whole house, Flexit)
@@ -764,13 +793,16 @@ views:
     - entity: sensor.calc_supply_s1_43009
       name: Supply target
       color: '#e53935'
-    - entity: sensor.ac_living_room_temperature
+    - entity: sensor.living_room_thermostat_temperature
       name: Living room
       color: '#43a047'
-    - entity: sensor.ac_bedroom_temperature
+    - entity: sensor.bedroom_thermostat_temperature
       name: Bedroom
       color: '#8e24aa'
-    - entity: sensor.ac_gaming_temperature
+    - entity: sensor.kids_room_thermostat_temperature
+      name: Kids room
+      color: '#3949ab'
+    - entity: sensor.gaming_thermostat_temperature
       name: Gaming room
       color: '#00897b'
     - entity: sensor.flexit_nordic_extract_air_temperature
@@ -897,13 +929,16 @@ views:
     - entity: sensor.calc_supply_s1_43009
       name: Supply target
       color: '#e53935'
-    - entity: sensor.ac_living_room_temperature
+    - entity: sensor.living_room_thermostat_temperature
       name: Living room
       color: '#43a047'
-    - entity: sensor.ac_bedroom_temperature
+    - entity: sensor.bedroom_thermostat_temperature
       name: Bedroom
       color: '#8e24aa'
-    - entity: sensor.ac_gaming_temperature
+    - entity: sensor.kids_room_thermostat_temperature
+      name: Kids room
+      color: '#3949ab'
+    - entity: sensor.gaming_thermostat_temperature
       name: Gaming room
       color: '#00897b'
     - entity: sensor.flexit_nordic_extract_air_temperature
@@ -1003,7 +1038,10 @@ views:
     content: |
       **Offset** (menu 1.1, −10…+10) moves the whole curve up or down: about
       1.3 °C of supply per step on this pump, the same in mild weather and in
-      frost.
+      frost. *Automatic offset* moves it one step a day at most, between −5 and 0,
+      when the living room, bedroom and kids room average below 21 °C or above
+      22 °C over 24 hours. While nobody is home it raises it only below 19 °C. A
+      change made by hand stays for at least a day.
 
       **Curve** (menu 1.9.1, 0…15, factory 9) sets how fast the supply rises as
       it gets colder. The curves fan out from about 20 °C of supply at +20 °C
@@ -1025,16 +1063,23 @@ views:
       **Room sensor factor** (menu 1.9.4) only matters once a room sensor is
       connected. Until then the pump knows nothing about the rooms.
 
-      **Rooms** are measured by the AC units: whole degrees, mounted near the
-      ceiling, and they barely update while the AC is off. Read the trend, not
-      the last degree.
+      **Rooms** are measured by the Eve wall thermostats (0.1 °C steps), added
+      in December 2026, so the room lines on the 60-day graph start there.
+      Until the actuator wiring at the manifold is fixed, the Bedroom, Kids
+      room and Gaming room thermostats switch the living-room floor loops
+      (6–8), and the living-room thermostat switches the bathroom and bedroom
+      loops (1–4).
 
       **Electricity and cost** are estimates. The F1245 doesn't meter itself,
-      so the kWh come from a model: 1970 W while the compressor runs, plus the
-      immersion heater and the pumps (see the Heat pump view). *Paid* prices
-      each kWh at what a grid kWh cost at that moment: the 0.0726 EUR take-back
-      fee while the net-metering bank holds energy, the full plan price once it
-      is empty. *Plan price* uses Nord Pool plus fees throughout. While the
+      so the kWh come from a model: 1320 W while the compressor heats the
+      floors, 1970 W while it makes hot water, plus the immersion heater and the
+      pumps (see the Heat pump view). Until late December 2026 heating was
+      counted at 1970 W too, so older heating kWh and costs read almost half too
+      high; don't compare a curve change across that date. *Paid* prices
+      each kWh at what a grid kWh cost at that moment: ESO's take-back fee
+      ({{ states('sensor.eso_take_back_fee') }} EUR now) while the net-metering
+      bank holds energy, the full plan price once it is empty. *Plan price* uses
+      Nord Pool plus fees throughout. While the
       bank is shrinking, judge a curve change by the plan price: every kWh
       used now is one bought at the plan price once the bank runs out. Both
       count every heat-pump kWh as a grid kWh; under net metering a solar kWh

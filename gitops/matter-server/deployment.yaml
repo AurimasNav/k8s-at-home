@@ -19,17 +19,31 @@ spec:
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       nodeSelector:
         kubernetes.io/hostname: ubuntu-k8s
       containers:
       - name: matter-server
-        image: ghcr.io/home-assistant-libs/python-matter-server:8.1.0
+        image: ghcr.io/matter-js/matterjs-server:1.6.2@sha256:586a52ccca1f6818f852751c0df6668a5111fc25384bb24478a27b566b994dbb
         securityContext:
-          privileged: true
+          capabilities:
+            drop: ["ALL"]
+            add: ["NET_RAW"] # its ping
         args:
         - --storage-path=/data
-        - --paa-root-cert-dir=/data/credentials
         - --primary-interface=eno1
+        resources:
+          requests:
+            cpu: 50m
+            memory: 256Mi
         ports:
         - containerPort: 5580
         volumeMounts:
