@@ -70,7 +70,7 @@
 - To back up another namespace: add a `Schedule` to `gitops/k8up/schedules.yaml` and the namespace to
   `restic.clusterexternalsecret.yaml`.
 - **Restore:** step by step in [Rebuild after a dead SSD](../rebuild-after-dead-ssd.md). It reads the
-  repositories directly on the node, no cluster needed. restic 0.16 or newer (Ubuntu 22.04 has an older one).
+  repositories directly on the node, no cluster needed. restic 0.16 or newer (Ubuntu 24.04 has 0.16.4).
 - **Moving to the second disk:** scale `rest-server` to 0, copy `/var/backups/restic` to the new
   mount, change the hostPath in `gitops/k8up/rest-server.deployment.yaml`, push.
 - The K8up chart's `k8up-cleanup` Helm hook (post-install/upgrade) only deletes legacy `pod-executor`

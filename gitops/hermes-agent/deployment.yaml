@@ -57,7 +57,9 @@ spec:
         # config reset can't bring back the default (deny), which would silently stop background
         # jobs from merging. To turn it off, change it here: a hand edit on the PVC is reverted
         # at the next pod start.
+        # plugins: the approval-ping mount would otherwise create it owned by root
         - >-
+          mkdir -p /opt/data/plugins &&
           hermes config set mcp_servers.home_assistant.url '${HA_URL}/api/mcp' &&
           hermes config set mcp_servers.home_assistant.headers.Authorization 'Bearer ${HA_MCP_TOKEN}' &&
           hermes config set model.default claude-opus-5-6 &&

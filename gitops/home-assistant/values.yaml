@@ -113,6 +113,14 @@ imagePullSecrets:
   - name: ghcr-pull-secret
 hostNetwork: true
 dnsPolicy: ClusterFirstWithHostNet
+# After a server restart DNS comes up about 3 minutes late and B-hyve doesn't retry; starts anyway after 5.
+initContainers:
+  - name: wait-for-dns
+    image: ghcr.io/aurimasnav/home-assistant-image
+    command:
+      - sh
+      - -c
+      - timeout 300 sh -c 'until nslookup alerts.home-assistant.io >/dev/null 2>&1; do sleep 3; done' || echo "no DNS after 5 minutes, starting anyway"
 securityContext:
   capabilities:
     add:

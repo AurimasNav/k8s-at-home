@@ -32,7 +32,7 @@ Only you have these. Check them now, while the server works.
 1. The home's DNS server (the ad blocker) runs on this server, so without it nothing on the home network can open a web page.
    In the router's DHCP settings, write down the DNS server and clear the field, then reconnect your computer. Put it back after step 9.
 2. Switch the server off and swap the SSD. **Unplug the three media disks** until Ubuntu is installed, so the installer can't erase them.
-3. Install Ubuntu Server 24.04 LTS (the old server had 22.04) on the new SSD. Turn on "Install OpenSSH server".
+3. Install Ubuntu Server 24.04 LTS (same as the old server) on the new SSD. Turn on "Install OpenSSH server".
 4. Name the server exactly as `kubernetes.io/hostname` says in [`gitops/otbr/deployment.yaml`](../gitops/otbr/deployment.yaml).
    With another name the smart-home radio (Thread) and Matter never start.
 5. The server needs its old address: `k8sServiceHost` in [`gitops/cilium/kustomization.yaml`](../gitops/cilium/kustomization.yaml).
