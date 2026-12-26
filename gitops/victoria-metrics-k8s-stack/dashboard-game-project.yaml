@@ -2,7 +2,8 @@
 # service.name game-project), from the designer's play and from the game's scripted play sessions.
 # Its event log is in Loki: one record per event, attribute event.name (kill, hit, hurt, death,
 # level, skill, dodge, drop, pickup, place, ...; the game's docs/development.md, "The playtest
-# log"). Its counters (game.kills, game.experience, game.damage.dealt, game.damage.taken) and
+# log"). Its counters (game.kills and game.experience: the hero's own kills; game.kills.by_others and
+# game.experience.from_others: kills another monster made; game.damage.dealt, game.damage.taken) and
 # frame-time histogram (game.frame.time, ms; shown as frames per second) are in VictoriaMetrics.
 # Session = one run of the game (service.instance.id). Runs = deployment.environment.name: playtest
 # (the designer's play) or scripted; a Loki index label, and a label of every metric series.
@@ -136,7 +137,7 @@ data:
             "type": "prometheus",
             "uid": "VictoriaMetrics"
           },
-          "description": "Enemies killed in the selected time range (metric game.kills).",
+          "description": "Enemies the hero killed in the selected time range (metric game.kills; before 2026-12-14 also those another monster killed).",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -296,7 +297,7 @@ data:
             "type": "prometheus",
             "uid": "VictoriaMetrics"
           },
-          "description": "Experience points earned (metric game.experience).",
+          "description": "Experience the hero's own kills were worth (metric game.experience; before 2026-12-14 also those another monster made, which the game gives him too: metric game.experience.from_others).",
           "fieldConfig": {
             "defaults": {
               "color": {
