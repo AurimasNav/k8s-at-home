@@ -1,4 +1,4 @@
-- [Setup k8s-at-home on Ubuntu 22.04](#setup-k8s-at-home-on-ubuntu-2204)
+- [Setup k8s-at-home on Ubuntu 24.04](#setup-k8s-at-home-on-ubuntu-2404)
   - [Disclaimer](#disclaimer)
   - [DNS records used in this setup](#dns-records-used-in-this-setup)
   - [Fork and clone](#fork-and-clone)
@@ -14,7 +14,7 @@
   - [Alternative UI for qBittorrent | Mobile friendly iQbit](#alternative-ui-for-qbittorrent--mobile-friendly-iqbit)
 
 
-# Setup k8s-at-home on Ubuntu 22.04
+# Setup k8s-at-home on Ubuntu 24.04
 
 ## Disclaimer
 
