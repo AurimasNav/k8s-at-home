@@ -177,6 +177,16 @@ Steps 6-7 need the IPv6 sysctl settings: forwarding lets OTBR route between Thre
 - Verify all sysctl settings above
 - Verify `ip6table_filter` module is loaded: `lsmod | grep ip6table`
 
+### OTBR crash-loops with "Device did not respond to reset"
+
+The radio in the ZBT-2 hangs now and then (21 Nov, 10 Dec and 28 Dec 2026). Before the border router starts, `gitops/otbr/radio-check/radio_check.py` asks the radio for its address. If it stays silent, the script resets it over the serial port, and if that isn't enough, it restarts the stick's USB bridge too. The first lines of the log (`radio-check: ...`) say what it did:
+
+```sh
+kubectl logs deploy/otbr -n otbr | grep radio-check
+```
+
+If it says the radio still does not answer, or that it gave up, unplug the stick and plug it back in.
+
 ### OTBR Thread network resets on restart
 
 With the PVC mounted at `/data`, the Thread dataset persists automatically. If the PVC is lost or the network needs manual restore:

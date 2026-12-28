@@ -43,6 +43,14 @@ spec:
       containers:
       - name: otbr
         image: ghcr.io/ownbee/hass-otbr-docker:v0.5.0
+        # The ZBT-2 sometimes hangs, and otbr-agent then crash-loops. radio_check.py resets a
+        # silent radio over the serial port. It runs here, not in an init container, because init
+        # containers don't run again when only this container restarts. /init is the image's own
+        # entrypoint and starts whatever the check says.
+        command:
+        - /bin/sh
+        - -c
+        - timeout -k 5 90 python3 /radio-check/radio_check.py; exec /init
         securityContext:
           privileged: true
         env:
@@ -66,6 +74,9 @@ spec:
         - name: AUTOFLASH_FIRMWARE
           value: "1"
         volumeMounts:
+        - name: radio-check
+          mountPath: /radio-check
+          readOnly: true
         - name: data
           mountPath: /data
         # Mount the host /dev directory so container can resolve symlinks to /dev/ttyACM*
@@ -74,6 +85,9 @@ spec:
         - name: tun
           mountPath: /dev/net/tun
       volumes:
+      - name: radio-check
+        configMap:
+          name: otbr-radio-check
       - name: data
         persistentVolumeClaim:
           claimName: otbr-data
