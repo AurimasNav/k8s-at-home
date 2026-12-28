@@ -5,3 +5,11 @@ resources:
 - ./deployment.yaml
 - ./pvc.yaml
 - ./service.yaml
+
+# Resets a hung Thread radio before the border router starts. The name hash changes with the
+# script, so an edit restarts otbr.
+configMapGenerator:
+- name: otbr-radio-check
+  namespace: otbr
+  files:
+  - radio-check/radio_check.py
