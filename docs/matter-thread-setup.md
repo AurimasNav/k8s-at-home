@@ -185,7 +185,7 @@ The radio in the ZBT-2 hangs now and then (21 Nov, 10 Dec and 28 Dec 2026). Befo
 kubectl logs deploy/otbr -n otbr | grep radio-check
 ```
 
-If it says the radio still does not answer, unplug the stick and plug it back in.
+If it says the radio still does not answer, or that it gave up, unplug the stick and plug it back in.
 
 ### OTBR Thread network resets on restart
 
