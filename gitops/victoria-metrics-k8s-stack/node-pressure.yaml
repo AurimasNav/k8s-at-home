@@ -1,4 +1,4 @@
-# Node pressure and OOM kills. One server with 16 GB RAM and swap on the system SSD, which also
+# Node pressure and OOM kills. One server with 32 GB RAM and swap on the system SSD, which also
 # holds the k3s database and every local-path volume: when RAM runs out, swapping makes the API
 # server and kubelet too slow to answer, and scrapes and probes start failing.
 #

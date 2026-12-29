@@ -23,7 +23,7 @@ singleBinary:
       cpu: 100m
       memory: 256Mi
     limits:
-      memory: 512Mi
+      memory: 1Gi
   persistence:
     enabled: true
     storageClass: local-path
