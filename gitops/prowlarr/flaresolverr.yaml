@@ -73,9 +73,11 @@ spec:
         - name: hide-logins
           mountPath: /opt/hide-logins
           readOnly: true
+        # Four solves at once keep all of FlareSolverr's threads busy, /health included, for up to
+        # 150 s (Prowlarr's request timeout) plus the browser start and quit; more may be queued.
+        # So "ready" only means the port answers, and liveness waits 10 minutes.
         readinessProbe:
-          httpGet:
-            path: /health
+          tcpSocket:
             port: 8191
           initialDelaySeconds: 10
           periodSeconds: 30
@@ -86,9 +88,7 @@ spec:
           initialDelaySeconds: 30
           periodSeconds: 60
           timeoutSeconds: 10
-          # Four solves at once keep all of FlareSolverr's threads busy, /health included, for up to
-          # 150 s (Prowlarr's request timeout) plus the browser start and quit.
-          failureThreshold: 5
+          failureThreshold: 10
       volumes:
       - name: hide-logins
         configMap:
