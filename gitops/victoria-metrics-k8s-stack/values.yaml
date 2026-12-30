@@ -104,6 +104,8 @@ defaultRules:
         KubePodCrashLooping: {spec: {annotations: {dashboard: &pod-view '{{ $externalURL }}/d/k8s_views_pods?orgId=1&var-namespace={{ $labels.namespace }}&var-pod={{ $labels.pod }}'}}}
         KubePodNotReady: {spec: {annotations: {dashboard: *pod-view}}}
         KubeContainerWaiting: {spec: {annotations: {dashboard: *pod-view}}}
+        # Stays on after a CronJob's later runs succeed; failed-jobs.yaml has one that clears.
+        KubeJobFailed: {enabled: false}
     kubernetes-resources:
       alerting: {spec: {annotations: {dashboard: '{{ $externalURL }}/d/efa86fd1d0c121a26444b636a3f509a8?orgId=1'}}}
       rules:

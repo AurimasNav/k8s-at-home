@@ -1,0 +1,38 @@
+# Replaces the stock KubeJobFailed (disabled in values.yaml), which stays on for as long as the
+# failed Job object exists. A CronJob keeps its last failed Jobs (failedJobsHistoryLimit), so that
+# alert was still on a day after one failed run although 24 later runs had worked.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: failed-jobs
+spec:
+  groups:
+  - name: failed-jobs
+    interval: 1m
+    rules:
+    # A failed Job, unless a CronJob started it and a run of that CronJob has succeeded since the
+    # failed one started. Every CronJob here has concurrencyPolicy Forbid, so that is a later run.
+    # Jobs without a CronJob (Argo CD hooks, k8up backups) stay on until the Job is deleted.
+    # max by () drops the scraped pod's labels: two kube-state-metrics pods report the same Job
+    # while one replaces the other.
+    - alert: KubeJobFailed
+      expr: |-
+        max by (namespace, job_name) (kube_job_failed{job="kube-state-metrics",condition="true"} > 0)
+          unless on (namespace, job_name)
+        (
+          max by (namespace, job_name, cronjob) (
+            label_replace(kube_job_owner{job="kube-state-metrics",owner_kind="CronJob"}, "cronjob", "$1", "owner_name", "(.+)")
+          )
+            * on (namespace, job_name) group_left ()
+          max by (namespace, job_name) (kube_job_status_start_time{job="kube-state-metrics"})
+            < on (namespace, cronjob) group_left ()
+          max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{job="kube-state-metrics"})
+        )
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: >-
+          Job {{ $labels.namespace }}/{{ $labels.job_name }} failed. If a CronJob started it, this clears
+          when a later run succeeds; any other Job has to be deleted once the cause is fixed.
+        dashboard: '{{ $externalURL }}/d/k8s_views_ns?orgId=1&var-namespace={{ $labels.namespace }}'

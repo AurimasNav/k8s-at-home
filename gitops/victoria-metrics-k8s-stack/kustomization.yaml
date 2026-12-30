@@ -18,6 +18,7 @@ resources:
 - ./grafana-pvc.yaml
 - ./grafana-game-reader.yaml
 - ./node-pressure.yaml
+- ./failed-jobs.yaml
 - ./siuksliaveze.yaml
 - ./sync-and-certificates.yaml
 - ./httproute.yaml
