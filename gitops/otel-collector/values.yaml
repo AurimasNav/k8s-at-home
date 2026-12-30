@@ -104,8 +104,6 @@ config:
         - set(attributes["service_name"], resource.attributes["service.name"])
 
   exporters:
-    # Tempo is parked (argocd-apps/base/kustomization.yaml) until the RAM upgrade; to bring
-    # traces back, deploy it again and add otlp_http/tempo to the traces pipeline below.
     otlp_http/tempo:
       endpoint: http://tempo.tempo.svc:4318
     otlp_http/loki:
@@ -122,7 +120,7 @@ config:
       traces:
         receivers: [otlp]
         processors: [memory_limiter, filter/drop_probes, batch]
-        exporters: [debug]
+        exporters: [otlp_http/tempo, debug]
       metrics:
         receivers: [otlp]
         processors: [memory_limiter, filter/drop_probes, batch]
