@@ -42,13 +42,11 @@ spec:
       containers:
       - name: flaresolverr
         image: ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767
-        # Solve one challenge at a time (one Chrome),
-        # and keep login form data and cookies out of FlareSolverr's log.
-        # The image's own entrypoint and app, started through flaresolverr/one_at_a_time.py.
-        # Drop the command and the mount once a FlareSolverr release limits this itself
-        # (FlareSolverr/FlareSolverr#1735, MAX_CONCURRENT_SOLVES; tracked in #1187) and no longer
-        # logs form data (FlareSolverr/FlareSolverr#1753); until then keep the log part.
-        command: ["/usr/bin/dumb-init", "--", "/usr/local/bin/python", "-u", "/opt/one-at-a-time/one_at_a_time.py"]
+        # Keep login form data and cookies out of FlareSolverr's log.
+        # The image's own entrypoint and app, started through flaresolverr/hide_logins.py.
+        # Drop the command and the mount once a FlareSolverr release no longer logs form data
+        # (FlareSolverr/FlareSolverr#1753; tracked in #1187).
+        command: ["/usr/bin/dumb-init", "--", "/usr/local/bin/python", "-u", "/opt/hide-logins/hide_logins.py"]
         ports:
         - containerPort: 8191
         env:
@@ -58,11 +56,7 @@ spec:
           value: Europe/Vilnius
         - name: LANG
           value: en_US
-        # read by one_at_a_time.py: how many solves run at once, and the longest one solve may take
-        - name: MAX_CONCURRENT_SOLVES
-          value: "1"
-        - name: SOLVE_TIMEOUT_SECONDS
-          value: "60"
+        # Every challenge starts its own Chrome (up to 1 GiB for about a minute), up to four at once.
         # Headless Chromium leaks memory over long runs; the limit restarts it
         # instead of letting it grow.
         resources:
@@ -70,18 +64,20 @@ spec:
             cpu: 50m
             memory: 256Mi
           limits:
-            memory: 2Gi
+            memory: 4Gi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
             drop: ["ALL"]
         volumeMounts:
-        - name: one-at-a-time
-          mountPath: /opt/one-at-a-time
+        - name: hide-logins
+          mountPath: /opt/hide-logins
           readOnly: true
+        # Four solves at once keep all of FlareSolverr's threads busy, /health included, for up to
+        # 150 s (Prowlarr's request timeout) plus the browser start and quit; more may be queued.
+        # So "ready" only means the port answers, and liveness waits 10 minutes.
         readinessProbe:
-          httpGet:
-            path: /health
+          tcpSocket:
             port: 8191
           initialDelaySeconds: 10
           periodSeconds: 30
@@ -92,7 +88,8 @@ spec:
           initialDelaySeconds: 30
           periodSeconds: 60
           timeoutSeconds: 10
+          failureThreshold: 10
       volumes:
-      - name: one-at-a-time
+      - name: hide-logins
         configMap:
-          name: flaresolverr-one-at-a-time
+          name: flaresolverr-hide-logins
