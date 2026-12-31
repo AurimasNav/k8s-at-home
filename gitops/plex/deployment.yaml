@@ -25,6 +25,10 @@ spec:
       containers:
       - name: plex
         image: plexinc/pms-docker:1.43.7.11114-4b588ea35
+        # Its share when every core is busy, not a limit. Without a request it waits behind every pod that has one.
+        resources:
+          requests:
+            cpu: 250m
         ports:
         - containerPort: 32400
           protocol: TCP

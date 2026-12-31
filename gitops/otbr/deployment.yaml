@@ -43,6 +43,10 @@ spec:
       containers:
       - name: otbr
         image: ghcr.io/ownbee/hass-otbr-docker:v0.5.0
+        # Its share when every core is busy, not a limit. Without a request it waits behind every pod that has one.
+        resources:
+          requests:
+            cpu: 50m
         # The ZBT-2 sometimes hangs, and otbr-agent then crash-loops. radio_check.py resets a
         # silent radio over the serial port. It runs here, not in an init container, because init
         # containers don't run again when only this container restarts. /init is the image's own
