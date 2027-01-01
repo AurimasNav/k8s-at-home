@@ -10,15 +10,10 @@ resources:
 - ./flaresolverr.yaml
 - ./flaresolverr-service.yaml
 - ./flaresolverr-networkpolicy.yaml
-- ./flaresolverr-test.yaml
 
-# FlareSolverr start-up wrapper: no login form data or cookies in its log.
+# FlareSolverr start-up wrapper: no login form data or cookies in its log, and Chrome in a window.
 # The name hash changes with the script, so an edit restarts FlareSolverr.
 configMapGenerator:
 - name: flaresolverr-hide-logins
   files:
   - flaresolverr/hide_logins.py
-# temporary, see flaresolverr-test.yaml
-- name: flaresolverr-variants
-  files:
-  - flaresolverr-test/variants.py

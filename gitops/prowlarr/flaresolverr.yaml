@@ -42,10 +42,11 @@ spec:
       containers:
       - name: flaresolverr
         image: ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767
-        # Keep login form data and cookies out of FlareSolverr's log.
+        # Keep login form data and cookies out of FlareSolverr's log, and open Chrome in a window
+        # instead of headless, which Cloudflare stopped letting through at the end of December 2026.
         # The image's own entrypoint and app, started through flaresolverr/hide_logins.py.
-        # Drop the command and the mount once a FlareSolverr release no longer logs form data
-        # (FlareSolverr/FlareSolverr#1753; tracked in #1187).
+        # Drop the command and the mount once a FlareSolverr release does both
+        # (FlareSolverr/FlareSolverr#1753 and #1844; tracked in #1187).
         command: ["/usr/bin/dumb-init", "--", "/usr/local/bin/python", "-u", "/opt/hide-logins/hide_logins.py"]
         ports:
         - containerPort: 8191
