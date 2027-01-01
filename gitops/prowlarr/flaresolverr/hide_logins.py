@@ -1,4 +1,4 @@
-"""Start FlareSolverr so that it keeps login form data and cookies out of its log.
+"""Start FlareSolverr so that it keeps login form data and cookies out of its log, and opens Chrome in a window.
 
 FlareSolverr logs every /v1 request body at info ("Incoming request => POST /v1 body: ...")
 and the whole answer at debug ("Response => ..."). Prowlarr's RuTracker login is a request.post
@@ -19,8 +19,14 @@ Fail-safe: at start a made-up login is posted to flaresolverr.py's own /v1 route
 (browser part stubbed). If a made-up value reaches a log line, stdout or stderr, or a FlareSolverr
 bump moved what this hooks, the wrapper exits instead of starting.
 
-Remove this file, and the command and mount in flaresolverr.yaml, once a FlareSolverr release no
-longer logs form data and cookies (tracked in AurimasNav/k8s-at-home#1187).
+The window: FlareSolverr starts a virtual screen (Xvfb) but still runs Chrome headless, and since
+the end of December 2026 Cloudflare keeps challenging a headless Chrome until the time-out
+(FlareSolverr/FlareSolverr#1835). Without headless, on that same screen, Kinozal and RuTracker pass
+in 14 to 23 s. Same change as the open PR FlareSolverr/FlareSolverr#1844; drop that part when a
+release has it.
+
+Remove this file, and the command and mount in flaresolverr.yaml, once a FlareSolverr release has
+the window and no longer logs form data and cookies (tracked in AurimasNav/k8s-at-home#1187).
 """
 
 import contextlib
@@ -34,6 +40,7 @@ import runpy
 import sys
 import threading
 import time
+import types
 import urllib.parse
 import uuid
 import wsgiref.util
@@ -43,6 +50,7 @@ sys.path.insert(0, APP)
 
 import dtos  # noqa: E402
 import flaresolverr_service  # noqa: E402
+import utils  # noqa: E402
 
 _resolve_challenge = flaresolverr_service._resolve_challenge
 
@@ -60,6 +68,22 @@ for _cmd in (flaresolverr_service._cmd_request_get, flaresolverr_service._cmd_re
     if "_resolve_challenge" not in _cmd.__code__.co_names:
         raise SystemExit(f"hide_logins.py: {_cmd.__name__} no longer calls _resolve_challenge, cookies would reach the log")
 flaresolverr_service._resolve_challenge = _resolve_and_hide_cookies
+
+# --- open Chrome in a window ---
+_uc = utils.uc
+
+
+def _chrome_in_a_window(*args, options, **kwargs):
+    # a Wayland session would otherwise win over the virtual screen
+    options.add_argument("--ozone-platform=x11")
+    return _uc.Chrome(*args, options=options, **{**kwargs, "headless": False})
+
+
+# fail at start if a FlareSolverr bump starts Chrome in another way: every solve would time out again
+if not {"uc", "Chrome", "start_xvfb_display"} <= set(utils.get_webdriver.__code__.co_names):
+    raise SystemExit("hide_logins.py: get_webdriver no longer starts uc.Chrome on a virtual screen, can't give it a window")
+# only utils' view of the module: undetected_chromedriver itself refers to its class by name
+utils.uc = types.SimpleNamespace(**{**vars(_uc), "Chrome": _chrome_in_a_window})
 
 # --- keep login form data and cookies out of the log ---
 HIDDEN = "<hidden>"
