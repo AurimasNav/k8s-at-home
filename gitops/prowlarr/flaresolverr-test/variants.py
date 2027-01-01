@@ -1,3 +1,4 @@
+# ruff: noqa: S101, S108, S602, S603, S607 - a throwaway test with fixed commands in its own container
 """Which change gets FlareSolverr past the Cloudflare check of Kinozal and RuTracker again?
 
 Temporary (see flaresolverr-test.yaml). Opens one public page of each site, without a login, once per
