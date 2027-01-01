@@ -137,5 +137,5 @@ patches:
 # rendered chart. Built by AurimasNav/home-assistant-image: <HA version>.<build number>.
 images:
 - name: ghcr.io/aurimasnav/home-assistant-image
-  newTag: 2026.12.3.110
-  digest: sha256:e7aa04eb59bb5039435c856fc0d36774be2b92b056f5888caeeee9d8de07578e
+  newTag: 2026.12.4.133
+  digest: sha256:81a546ee175cda6ba05afa7a1dd7791bcceac1906bb6fec7f449a9163f918d69
