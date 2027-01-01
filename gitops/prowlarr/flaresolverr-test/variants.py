@@ -38,6 +38,8 @@ def build(variant):
     app = WORK / variant.replace("+", "_")
     shutil.rmtree(app, ignore_errors=True)
     shutil.copytree("/app", app, ignore=shutil.ignore_patterns("chromedriver", ".config", "__pycache__"))
+    shutil.copy("/package.json", WORK / "package.json")  # FlareSolverr reads ../package.json
+    shutil.copy("/package.json", app / "package.json")
     parts = variant.split("+")
     if "window" in parts:
         replace(app / "utils.py", "            start_xvfb_display()\n    # For", "            start_xvfb_display()\n            options.add_argument('--ozone-platform=x11')\n    # For")
