@@ -467,6 +467,22 @@ def ha_status():
         return f"HA API error: {e}"
 
 
+def recovered_jobs(items):
+    """{(namespace, "Job/x")} of failed Jobs whose CronJob has had a successful run since they started.
+
+    A CronJob keeps its last failed Jobs and their pods for days, and nobody has to act on those.
+    Same rule as the KubeJobFailed alert (victoria-metrics-k8s-stack/failed-jobs.yaml)."""
+    last_ok = {(o["metadata"]["namespace"], f"CronJob/{o['metadata']['name']}"): (o.get("status") or {}).get("lastSuccessfulTime") or ""
+               for o in items if o["kind"] == "CronJob"}
+    out = set()
+    for o in items:
+        if o["kind"] == "Job" and job_failed(o):
+            ns, started = o["metadata"]["namespace"], (o.get("status") or {}).get("startTime")
+            if started and last_ok.get((ns, owner_of(o)), "") > started:
+                out.add((ns, f"Job/{o['metadata']['name']}"))
+    return out
+
+
 def cluster_health():
     lines = []
     try:
@@ -477,9 +493,11 @@ def cluster_health():
     except Exception as e:  # noqa: BLE001
         lines.append(f"ArgoCD apps: KLAIDA {e}")
     try:
-        pods = kubectl_json("get", "pods", "-A")["items"]
+        items = kubectl_json("get", "pods,jobs,cronjobs", "-A")["items"]
+        old = recovered_jobs(items)
         bad = [f"{p['metadata']['namespace']}/{p['metadata']['name']} ({p['status'].get('phase')})"
-               for p in pods if p["status"].get("phase") not in ("Running", "Succeeded")]
+               for p in items if p["kind"] == "Pod" and p["status"].get("phase") not in ("Running", "Succeeded")
+               and (p["metadata"]["namespace"], owner_of(p)) not in old]
         lines.append("Pods not Running/Completed: " + (", ".join(bad[:10]) if bad else "none"))
     except Exception as e:  # noqa: BLE001
         lines.append(f"Pods: KLAIDA {e}")
