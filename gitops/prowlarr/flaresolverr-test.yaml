@@ -4,7 +4,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: flaresolverr-variants-1
+  name: flaresolverr-variants-2
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 5400
