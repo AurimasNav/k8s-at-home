@@ -19,6 +19,6 @@ resources:
 - ./networkpolicy.yaml
 images:
 - name: ghcr.io/aurimasnav/questlog
-  newTag: 0.1.0-18
+  newTag: 0.1.0-19
 - name: ghcr.io/aurimasnav/questlog-migrate
-  newTag: 0.1.0-18
+  newTag: 0.1.0-19
