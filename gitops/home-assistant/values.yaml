@@ -220,6 +220,11 @@ additionalVolumes:
     configMap:
       name: ha-printer-dashboard
 additionalMounts:
+  # Home Assistant's media folder, on the same volume as /config so it survives a restart:
+  # bambu_lab 3 keeps its print files and timelapses there.
+  - name: home-assistant
+    mountPath: /media
+    subPath: media
   - name: sungrow-package
     mountPath: /config/packages
   - name: flexit-automations

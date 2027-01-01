@@ -56,7 +56,9 @@ template:
       entities:
       - sensor.byd_atto_2_battery_level
       hours: 168
-      text: no data for 7 days. Not urgent. Try reloading BYD Vehicle in Settings > Devices & services.
+      text: >-
+        no data for 7 days. Not urgent. Look at BYD Vehicle in Settings > Devices &
+        services: sign in again if it asks for it, otherwise reload it.
     ts: "{{ now().timestamp() | round(0) }}"
     started: >-
       {{ ts if trigger.platform == 'homeassistant'

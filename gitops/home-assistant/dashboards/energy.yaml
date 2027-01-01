@@ -749,8 +749,13 @@ views:
   # own history and statistics graphs draw one axis per unit, so these two use
   # apexcharts-card, which our HA image ships (image_cards integration).
   - type: custom:apexcharts-card
+    # layout, show_states, colorize_states and curve: what apexcharts-card 2 does by default, set
+    # here because version 3 has other defaults
+    layout: classic
     header:
       show: true
+      show_states: false
+      colorize_states: false
       title: Temperatures and cost per hour, 7 days
     # The card refetches every series on each state change of its entities (~30 an
     # hour here); wait 10 min and refresh once. update_interval is avoided because
@@ -779,6 +784,7 @@ views:
           text: EUR/h
     all_series_config:
       yaxis_id: temp
+      curve: smooth
       stroke_width: 2
       # names only in the legend, so it fits a phone
       show:
@@ -886,8 +892,12 @@ views:
         return data;
 
   - type: custom:apexcharts-card
+    # version 2 defaults, as in the chart above
+    layout: classic
     header:
       show: true
+      show_states: false
+      colorize_states: false
       title: Daily averages and cost, 60 days
     # The card refetches every series on each state change of its entities (~30 an
     # hour here); wait 10 min and refresh once. update_interval is avoided because
@@ -916,6 +926,7 @@ views:
           text: EUR/day
     all_series_config:
       yaxis_id: temp
+      curve: smooth
       stroke_width: 2
       show:
         legend_value: false
